@@ -4,17 +4,30 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ixClient } from './ixbrowser/client'
 import {
+  configFromSettings,
+  llmClient,
+  settingsFromConfig,
+  type LlmProvider,
+} from './llm/index'
+import {
+  generatePersonaFields,
+  type GeneratePersonaInput,
+} from './llm/persona-generate'
+import {
   deleteAccount,
   deleteClient,
+  deletePersona,
   enqueueJob,
   getSettings,
   initDatabase,
   listAccounts,
   listClients,
   listJobs,
+  listPersonas,
   setSettings,
   upsertAccount,
   upsertClient,
+  upsertPersona,
 } from './db/index'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -117,6 +130,12 @@ function registerIpc() {
     deleteAccount(id)
     return true
   })
+  ipcMain.handle('db:listPersonas', async () => listPersonas())
+  ipcMain.handle('db:upsertPersona', async (_e, input) => upsertPersona(input))
+  ipcMain.handle('db:deletePersona', async (_e, id: string) => {
+    deletePersona(id)
+    return true
+  })
   ipcMain.handle('db:listJobs', async () => listJobs())
   ipcMain.handle('db:enqueueJob', async (_e, type: string, payload: Record<string, unknown>) =>
     enqueueJob(type, payload),
@@ -126,6 +145,122 @@ function registerIpc() {
   ipcMain.handle('app:openExternal', async (_e, url: string) => {
     await shell.openExternal(url)
     return true
+  })
+
+  ipcMain.handle('llm:getStatus', async () => {
+    llmClient.loadFromSettings(getSettings())
+    return llmClient.getPublicStatus()
+  })
+
+  ipcMain.handle(
+    'llm:saveConfig',
+    async (
+      _e,
+      input: {
+        provider?: LlmProvider
+        openaiApiKey?: string
+        openrouterApiKey?: string
+        openaiModel?: string
+        openrouterModel?: string
+        openaiConnected?: boolean
+        openrouterConnected?: boolean
+        connected?: boolean
+      },
+    ) => {
+      const current = configFromSettings(getSettings())
+      const provider = input.provider ?? current.provider
+      let openaiConnected = current.openaiConnected
+      let openrouterConnected = current.openrouterConnected
+
+      if (input.openaiConnected !== undefined) openaiConnected = input.openaiConnected
+      if (input.openrouterConnected !== undefined) openrouterConnected = input.openrouterConnected
+
+      // Atalho: `connected` aplica só ao provedor alvo desta gravação.
+      if (input.connected !== undefined) {
+        if (provider === 'openrouter') openrouterConnected = input.connected
+        else openaiConnected = input.connected
+      }
+
+      const next = {
+        provider,
+        openaiApiKey:
+          input.openaiApiKey !== undefined ? input.openaiApiKey : current.openaiApiKey,
+        openrouterApiKey:
+          input.openrouterApiKey !== undefined
+            ? input.openrouterApiKey
+            : current.openrouterApiKey,
+        openaiModel:
+          input.openaiModel !== undefined ? input.openaiModel : current.openaiModel,
+        openrouterModel:
+          input.openrouterModel !== undefined
+            ? input.openrouterModel
+            : current.openrouterModel,
+        openaiConnected,
+        openrouterConnected,
+      }
+      llmClient.setConfig(next)
+      const settings = setSettings(settingsFromConfig(next))
+      return {
+        settings,
+        status: llmClient.getPublicStatus(),
+      }
+    },
+  )
+
+  ipcMain.handle(
+    'llm:testConnection',
+    async (
+      _e,
+      input?: {
+        provider?: LlmProvider
+        apiKey?: string
+      },
+    ) => {
+      llmClient.loadFromSettings(getSettings())
+      const result = await llmClient.testConnection(input)
+      if (result.ok) {
+        const patch: Record<string, string> =
+          result.provider === 'openrouter'
+            ? {
+                llm_openrouter_connected: 'true',
+                llm_connected: 'true',
+              }
+            : {
+                llm_openai_connected: 'true',
+                llm_connected: 'true',
+              }
+        setSettings(patch)
+        llmClient.loadFromSettings(getSettings())
+      }
+      return result
+    },
+  )
+
+  ipcMain.handle(
+    'llm:listModels',
+    async (
+      _e,
+      input?: {
+        provider?: LlmProvider
+        apiKey?: string
+      },
+    ) => {
+      llmClient.loadFromSettings(getSettings())
+      return llmClient.listModels(input)
+    },
+  )
+
+  ipcMain.handle('llm:generatePersona', async (_e, input: GeneratePersonaInput) => {
+    llmClient.loadFromSettings(getSettings())
+    const existing = listPersonas().map((p) => ({
+      full_name: p.full_name,
+      username: p.username,
+      email: p.email,
+    }))
+    return generatePersonaFields(llmClient, {
+      ...input,
+      avoid: [...(input.avoid || []), ...existing],
+    })
   })
 }
 
@@ -141,6 +276,7 @@ app.whenReady().then(async () => {
       port: Number(settings.port || 53200),
       basePath: settings.basePath || '/api/v2',
     })
+    llmClient.loadFromSettings(settings)
     registerIpc()
     await createWindow()
   } catch (err) {

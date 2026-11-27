@@ -6,6 +6,7 @@ import { AdvancedPage } from './pages/AdvancedPage'
 import { ClientsPage } from './pages/ClientsPage'
 import { GroupsTagsPage } from './pages/GroupsTagsPage'
 import { OverviewPage } from './pages/OverviewPage'
+import { PersonasPage } from './pages/PersonasPage'
 import { ProfilesPage } from './pages/ProfilesPage'
 import { ProxiesPage } from './pages/ProxiesPage'
 import { SettingsPage } from './pages/SettingsPage'
@@ -18,6 +19,7 @@ export default function App() {
           <Route element={<AppShell />}>
             <Route index element={<OverviewPage />} />
             <Route path="clientes" element={<ClientsPage />} />
+            <Route path="perssonas" element={<PersonasPage />} />
             <Route path="contas" element={<AccountsPage />} />
             <Route path="perfis" element={<ProfilesPage />} />
             <Route path="grupos-tags" element={<GroupsTagsPage />} />

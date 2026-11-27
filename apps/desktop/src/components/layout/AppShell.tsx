@@ -6,6 +6,7 @@ import helmLogo from '../../assets/helm-logo.png'
 const workspaceLinks = [
   { to: '/', label: 'Visão geral', end: true },
   { to: '/clientes', label: 'Clientes' },
+  { to: '/perssonas', label: 'Perssonas' },
   { to: '/contas', label: 'Contas' },
   { to: '/perfis', label: 'Perfis' },
   { to: '/grupos-tags', label: 'Grupos e tags' },
@@ -20,6 +21,7 @@ const managementLinks = [
 const titles: Record<string, string> = {
   '/': 'Visão geral',
   '/clientes': 'Clientes',
+  '/perssonas': 'Perssonas',
   '/contas': 'Contas',
   '/perfis': 'Perfis',
   '/grupos-tags': 'Grupos e tags',
