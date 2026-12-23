@@ -15,7 +15,7 @@ interface HistoryItem {
 export function AdvancedPage() {
   const { toast } = useApp()
   const [endpoints, setEndpoints] = useState<EndpointDef[]>([])
-  const [method, setMethod] = useState('getProfileList')
+  const [method, setMethod] = useState('profile-list')
   const [category, setCategory] = useState('all')
   const [bodyText, setBodyText] = useState('{}')
   const [responseText, setResponseText] = useState('')

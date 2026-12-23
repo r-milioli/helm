@@ -39,6 +39,8 @@ export function ProxiesPage() {
       helm().api.call('getProfileList', {}),
     ])
     if (!p.ok) toast('Erro proxies', p.error.message, 'error')
+    if (!t.ok) toast('Erro tags de proxy', t.error.message, 'error')
+    if (!pr.ok) toast('Erro ao listar perfis', pr.error.message, 'error')
     setProxies(asList(p.data))
     setProxyTags(asList(t.data))
     setProfiles(asList(pr.data))
@@ -62,7 +64,7 @@ export function ProxiesPage() {
     const payload = { ...form }
     const res = editingId
       ? await helm().api.call('updateCustomProxy', {
-          proxy_id: Number(editingId) || editingId,
+          id: Number(editingId) || editingId,
           ...payload,
         })
       : await helm().api.call('createCustomProxy', payload)
@@ -78,10 +80,7 @@ export function ProxiesPage() {
   async function removeProxy(row: any) {
     const id = pickId(row)
     if (!confirm(`Excluir proxy ${pickName(row) || id}?`)) return
-    let res = await helm().api.call('deleteCustomProxy', { proxy_id: [Number(id) || id] })
-    if (!res.ok) {
-      res = await helm().api.call('deleteCustomProxy', { proxy_id: Number(id) || id })
-    }
+    const res = await helm().api.call('deleteCustomProxy', { id: Number(id) || id })
     if (!res.ok) {
       toast('Falha ao excluir', res.error.message, 'error')
       return
@@ -95,7 +94,7 @@ export function ProxiesPage() {
       toast('Campo obrigatório', 'Informe o nome da tag.', 'warning')
       return
     }
-    const res = await helm().api.call('createProxyTag', { name: tagName })
+    const res = await helm().api.call('createProxyTag', { title: tagName })
     if (!res.ok) {
       toast('Falha', res.error.message, 'error')
       return

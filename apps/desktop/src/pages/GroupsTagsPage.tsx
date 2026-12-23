@@ -53,36 +53,19 @@ export function GroupsTagsPage() {
     }
     if (mode === 'group') {
       const res = editingId
-        ? await helm().api.call('updateGroup', { id: Number(editingId) || editingId, name })
-        : await helm().api.call('createGroup', { name })
+        ? await helm().api.call('updateGroup', { id: Number(editingId) || editingId, title: name })
+        : await helm().api.call('createGroup', { title: name, sort: 0 })
       if (!res.ok) {
-        // fallback common payload shapes
-        const res2 = editingId
-          ? await helm().api.call('updateGroup', {
-              group_id: Number(editingId) || editingId,
-              new_group_name: name,
-            })
-          : res
-        if (!res2.ok) {
-          toast('Falha', res2.error.message, 'error')
-          return
-        }
+        toast('Falha', res.error.message, 'error')
+        return
       }
     } else {
       const res = editingId
-        ? await helm().api.call('updateTag', { id: Number(editingId) || editingId, name })
-        : await helm().api.call('createTag', { name })
+        ? await helm().api.call('updateTag', { id: Number(editingId) || editingId, title: name })
+        : await helm().api.call('createTag', { title: name })
       if (!res.ok) {
-        const res2 = editingId
-          ? await helm().api.call('updateTag', {
-              tag_id: Number(editingId) || editingId,
-              new_tag_name: name,
-            })
-          : res
-        if (!res2.ok) {
-          toast('Falha', res2.error.message, 'error')
-          return
-        }
+        toast('Falha', res.error.message, 'error')
+        return
       }
     }
     toast('Salvo', name)
@@ -94,12 +77,7 @@ export function GroupsTagsPage() {
     const id = pickId(row)
     if (!confirm(`Excluir ${pickName(row)}?`)) return
     const method = kind === 'group' ? 'deleteGroup' : 'deleteTag'
-    let res = await helm().api.call(method, { id: [Number(id) || id] })
-    if (!res.ok) {
-      res = await helm().api.call(method, {
-        [kind === 'group' ? 'group_id' : 'tag_id']: [Number(id) || id],
-      })
-    }
+    const res = await helm().api.call(method, { id: Number(id) || id })
     if (!res.ok) {
       toast('Falha ao excluir', res.error.message, 'error')
       return

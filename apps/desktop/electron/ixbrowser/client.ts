@@ -1,5 +1,6 @@
 import { ConcurrencyQueue } from './queue'
 import { IX_ENDPOINTS } from './endpoints'
+import { isRouteNotFound, normalizeIxBody, resolveIxRoute } from './routes'
 
 export interface IxConnectionConfig {
   host: string
@@ -79,7 +80,9 @@ export class IxBrowserClient {
     baseUrlOverride?: string,
   ): Promise<IxApiResponse<T>> {
     const baseUrl = baseUrlOverride ?? buildBaseUrl(this.config)
-    const url = `${baseUrl}/${method}`
+    const route = resolveIxRoute(method)
+    const payload = normalizeIxBody(route, body ?? {})
+    const url = `${baseUrl}/${route}`
     let lastError: unknown
 
     for (let attempt = 0; attempt <= retries; attempt++) {
@@ -87,7 +90,7 @@ export class IxBrowserClient {
         const res = await fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body ?? {}),
+          body: JSON.stringify(payload),
         })
 
         const text = await res.text()
@@ -110,6 +113,62 @@ export class IxBrowserClient {
         const data = (parsed?.data ?? parsed) as T
         const ok = Number(code) === 0 && res.ok
 
+        if (!ok && route !== method && isRouteNotFound(Number(code), String(message))) {
+          return this.executeLegacy(method, body ?? {}, retries, baseUrl)
+        }
+
+        return {
+          error: { code: Number(code), message: String(message) },
+          data,
+          raw: parsed,
+          ok,
+          url,
+          method,
+        }
+      } catch (err) {
+        lastError = err
+        if (attempt < retries) await sleep(300 * (attempt + 1))
+      }
+    }
+
+    const message = lastError instanceof Error ? lastError.message : String(lastError)
+    return {
+      error: { code: -1, message },
+      data: null as T,
+      raw: null,
+      ok: false,
+      url,
+      method,
+    }
+  }
+
+  private async executeLegacy<T>(
+    method: string,
+    body: Record<string, unknown>,
+    retries: number,
+    baseUrl: string,
+  ): Promise<IxApiResponse<T>> {
+    const url = `${baseUrl}/${method}`
+    let lastError: unknown
+
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body ?? {}),
+        })
+        const text = await res.text()
+        let parsed: any = null
+        try {
+          parsed = text ? JSON.parse(text) : null
+        } catch {
+          parsed = { rawText: text }
+        }
+        const code = parsed?.error?.code ?? parsed?.code ?? (res.ok ? 0 : res.status)
+        const message = parsed?.error?.message ?? parsed?.message ?? (res.ok ? 'OK' : res.statusText)
+        const data = (parsed?.data ?? parsed) as T
+        const ok = Number(code) === 0 && res.ok
         return {
           error: { code: Number(code), message: String(message) },
           data,
@@ -147,28 +206,16 @@ export class IxBrowserClient {
     for (const basePath of unique) {
       const baseUrl = `http://${this.config.host}:${this.config.port}${basePath}`
       const started = Date.now()
-      const result = await this.execute('getProfileList', {}, 0, baseUrl)
+      const result = await this.execute('getProfileList', { page: 1, limit: 1 }, 0, baseUrl)
       const latencyMs = Date.now() - started
 
-      if (result.ok || result.error.code === 0) {
+      if (result.ok) {
         this.config.basePath = basePath || '/'
         return {
           ok: true,
-          url: baseUrl,
+          url: result.url,
           basePath: this.config.basePath,
           message: 'Conectado à API local do ixBrowser',
-          latencyMs,
-        }
-      }
-
-      // Se respondeu HTTP mas com erro de negócio, ainda está vivo
-      if (result.error.code !== -1 && result.raw != null) {
-        this.config.basePath = basePath || '/'
-        return {
-          ok: true,
-          url: baseUrl,
-          basePath: this.config.basePath,
-          message: `API respondeu (${result.error.message})`,
           latencyMs,
         }
       }

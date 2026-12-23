@@ -360,7 +360,7 @@ export function SettingsPage() {
               placeholder="/api/v2"
             />
             <p className="muted" style={{ margin: '6px 0 0' }}>
-              No teste de conexão, o Helm tenta `/api/v2` e a raiz se a rota configurada falhar.
+              No teste de conexão, o Helm lista os perfis em `/api/v2/profile-list` e tenta a raiz se a rota configurada falhar.
             </p>
           </div>
         </div>

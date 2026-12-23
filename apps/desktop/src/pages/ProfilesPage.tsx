@@ -77,14 +77,10 @@ export function ProfilesPage() {
   async function deleteProfile(p: any) {
     const id = pickId(p)
     if (!confirm(`Excluir perfil ${pickName(p)}?`)) return
-    const res = await helm().api.call('deleteProfile', { profile_id: [Number(id) || id] })
+    const res = await helm().api.call('deleteProfile', { profile_id: Number(id) || id })
     if (!res.ok) {
-      // fallback single id
-      const res2 = await helm().api.call('deleteProfile', { profile_id: Number(id) || id })
-      if (!res2.ok) {
-        toast('Falha ao excluir', res2.error.message, 'error')
-        return
-      }
+      toast('Falha ao excluir', res.error.message, 'error')
+      return
     }
     toast('Perfil excluído', pickName(p), 'warning')
     await load()
