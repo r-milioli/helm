@@ -581,30 +581,153 @@ export const VERIFY_REACTED_SCRIPT = withHelpers(String.raw`
   return posts.some((p) => __fb.isReacted(p));
 `)
 
-/** Abre o primeiro story disponível. */
-export const OPEN_STORIES_SCRIPT = withHelpers(String.raw`
-  const link = Array.from(document.querySelectorAll('a[href*="/stories/"]')).find(
-    (a) => a.getBoundingClientRect().width > 0,
-  );
-  if (!link) return false;
-  return __fb.tap(link);
+/**
+ * Sorteia um story da bandeja para assistir.
+ *
+ * A bandeja começa com "Criar story" e "Seu story": clicar no primeiro link
+ * `/stories/` abria o criador de story, que era contado como story assistido.
+ * Aqui só entram os itens com rótulo "Story de X", e a escolha é sorteada.
+ */
+export function storyTrayScript(skipped: string[]): string {
+  return withHelpers(String.raw`
+    const skipped = new Set(${JSON.stringify(skipped)}.map((s) => String(s).toLowerCase()));
+    const vh = window.innerHeight;
+
+    function storyName(el) {
+      const aria = __fb.label(el);
+      const m = aria.match(/^story de\s+(.+)$/i) || aria.match(/^story by\s+(.+)$/i);
+      return m ? m[1].trim() : '';
+    }
+
+    function isStory(el) {
+      const href = el.getAttribute('href') || '';
+      if (!/\/stories\//i.test(href)) return false;
+      if (/\/stories\/create/i.test(href)) return false;
+      if (/(ver seu story|seu story|your story|create story|criar story)/i.test(__fb.label(el))) return false;
+      return Boolean(storyName(el));
+    }
+
+    function shuffle(list) {
+      const copy = list.slice();
+      for (let i = copy.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = copy[i];
+        copy[i] = copy[j];
+        copy[j] = tmp;
+      }
+      return copy;
+    }
+
+    const anchors = Array.from(document.querySelectorAll('a[href*="/stories/"]')).filter(isStory);
+    const candidates = [];
+    for (const el of anchors) {
+      const name = storyName(el);
+      if (!name) continue;
+      if (skipped.has(name.toLowerCase())) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      candidates.push({ el, name, y: r.top });
+    }
+
+    // Prefere o que está na linha da bandeja, perto do topo do feed.
+    const tray = candidates.filter((c) => c.y > -vh * 0.4 && c.y < vh * 0.9);
+    const pool = shuffle(tray.length > 0 ? tray : candidates);
+
+    if (pool.length === 0) {
+      return {
+        ok: false,
+        reason: anchors.length > 0 ? 'todos os stories desta bandeja já foram vistos' : 'sem stories na bandeja',
+        total: anchors.length,
+      };
+    }
+
+    for (const candidate of pool) {
+      try { candidate.el.scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (err) {}
+      await __fb.sleep(350);
+      const r = candidate.el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      if (r.bottom <= 0 || r.top >= vh) continue;
+      return {
+        ok: true,
+        name: candidate.name,
+        x: Math.round(r.x + r.width / 2),
+        y: Math.round(r.y + r.height / 2),
+        total: anchors.length,
+      };
+    }
+
+    return { ok: false, reason: 'story fora da tela', total: anchors.length };
+  `)
+}
+
+/**
+ * Estado do visualizador de stories.
+ *
+ * Dentro do visualizador os stories avançam por "Próximo cartão"; o rótulo
+ * "Cartão do story N de M" diz onde estamos, o que permite contar quantos
+ * stories foram realmente assistidos.
+ */
+export const STORY_VIEWER_SCRIPT = withHelpers(String.raw`
+  const dialogs = Array.from(document.querySelectorAll('[role="dialog"]'));
+  const viewer =
+    dialogs.find((d) => /visualizador de stories|story viewer|stories/i.test(d.getAttribute('aria-label') || '')) ||
+    dialogs.find((d) => d.querySelector('[aria-label^="Próximo cartão"], [aria-label^="Next card"], [aria-label^="Cartão do story"]'));
+  if (!viewer) return { open: false, url: location.href };
+
+  const labeled = Array.from(viewer.querySelectorAll('[aria-label]'));
+  const cardEl = labeled.find((el) => /^(cart[aã]o do story|story card)\s*\d+/i.test(__fb.label(el)));
+  const card = cardEl ? __fb.label(cardEl) : '';
+  const m = card.match(/(\d+)\s*(?:de|of)\s*(\d+)/i);
+
+  const nextBtn = labeled.find((el) => {
+    const label = __fb.label(el);
+    if (/anterior|previous|voltar/i.test(label)) return false;
+    return /^(pr[oó]ximo cart[aã]o|pr[oó]ximo story|next card|next story)/i.test(label);
+  });
+  const closeBtn = labeled.find((el) => /^(fechar|close)$/i.test(__fb.label(el)));
+
+  // Dono do story aberto: fica no cabeçalho, acima do cartão. O visualizador
+  // segue sozinho para o próximo perfil, então o nome vem da tela atual.
+  const cardHost = cardEl ? cardEl.parentElement || cardEl : null;
+  const header = cardHost ? cardHost.parentElement || cardHost : null;
+  const ownerScope = header || viewer;
+  const ownerLink = Array.from(ownerScope.querySelectorAll('a[href]')).find((a) => {
+    const href = a.getAttribute('href') || '';
+    if (/\/stories\//i.test(href)) return false;
+    if (/^\/$|^\/home\.php/i.test(href)) return false;
+    return Boolean(__fb.norm(a.textContent));
+  });
+  const owner = ownerLink ? __fb.norm(ownerLink.textContent) : '';
+
+  function point(el) {
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return null;
+    return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
+  }
+
+  return {
+    open: true,
+    url: location.href,
+    card,
+    index: m ? Number(m[1]) : 0,
+    total: m ? Number(m[2]) : 0,
+    owner,
+    next: point(nextBtn),
+    close: point(closeBtn),
+  };
 `)
 
-/** Avança para o próximo story. */
-export const NEXT_STORY_SCRIPT = withHelpers(String.raw`
-  const btn = __fb.labeled().find((el) =>
-    /^(próximo|proximo|next|avançar|avancar)/i.test(__fb.label(el)),
-  );
-  if (!btn) return false;
-  return __fb.tap(btn);
-`)
-
-/** Fecha o visualizador de stories. */
+/** Fecha o visualizador de stories, se estiver aberto. */
 export const CLOSE_STORIES_SCRIPT = withHelpers(String.raw`
   const btn = __fb.labeled().find((el) => /^(fechar|close)$/i.test(__fb.label(el)));
-  if (btn && __fb.tap(btn)) return true;
+  if (btn && __fb.tap(btn)) {
+    await __fb.sleep(500);
+  }
+  if (!document.querySelector('[role="dialog"]')) return true;
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  return false;
+  await __fb.sleep(400);
+  return !document.querySelector('[role="dialog"]');
 `)
 
 /** Coleta links de perfis e páginas no feed, para a ação Visitar perfis. */
