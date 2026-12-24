@@ -24,15 +24,25 @@ Pré-requisito: ixBrowser aberto, com API local habilitada.
 
 ### Gerar o aplicativo para Windows
 
+Antes de cada `dist`, atualize a versão. Sem isso o instalador sai com o mesmo nome da distribuição anterior e sobrescreve o executável.
+
 ```bash
 cd apps/desktop
+npm run bump
 npm run dist
 ```
 
-Os arquivos saem em `apps/desktop/release`:
+O `bump` incrementa o último número (`0.1.0` → `0.1.1`) em `package.json` e `package-lock.json`. Também aceita `minor`, `major` ou uma versão explícita:
 
-- `Helm-0.1.0-setup-x64.exe` — instalador
-- `Helm-0.1.0-portable-x64.exe` — versão portátil, para copiar em outra máquina
+```bash
+npm run bump -- minor
+npm run bump -- 0.3.0
+```
+
+Os arquivos saem em `apps/desktop/release`, com a versão no nome:
+
+- `Helm-<versão>-setup-x64.exe` — instalador
+- `Helm-<versão>-portable-x64.exe` — versão portátil, para copiar em outra máquina
 
 O ícone do executável, da janela e dos atalhos usa a logo do Helm.
 

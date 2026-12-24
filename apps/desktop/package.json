@@ -1,7 +1,7 @@
 {
   "name": "helm-desktop",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.2",
   "description": "Helm — gestor desktop de perfis ixBrowser e clientes",
   "author": "Helm",
   "main": "dist-electron/main.js",
@@ -13,6 +13,7 @@
     "lint": "oxlint",
     "start": "electron .",
     "pack": "npm run build && electron-builder --win --dir",
+    "bump": "node scripts/bump-version.mjs",
     "dist": "npm run build && electron-builder --win --x64"
   },
   "dependencies": {

@@ -281,39 +281,47 @@ export function SchedulesPage() {
                         </td>
                       </tr>
                       {expanded === c.id ? (
-                        <tr key={`${c.id}-results`}>
-                          <td colSpan={7} style={{ background: 'var(--surface-2)' }}>
+                        <tr key={`${c.id}-results`} className="schedule-results-row">
+                          <td colSpan={7} className="schedule-results-cell">
                             {resultsFor(c.id).length === 0 ? (
                               <div className="muted">Nenhum resultado registrado.</div>
                             ) : (
-                              <table>
-                                <thead>
-                                  <tr>
-                                    <th>Horário</th>
-                                    <th>Perfil</th>
-                                    <th>Status</th>
-                                    <th>Feito</th>
-                                    <th>Falhas</th>
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  {resultsFor(c.id).map((r) => (
-                                    <tr key={r.id}>
-                                      <td className="mono">{formatDateTime(r.finished_at)}</td>
-                                      <td>{r.profile_name}</td>
-                                      <td>{r.status}</td>
-                                      <td>
-                                        {r.actions_done.length === 0
-                                          ? '—'
-                                          : r.actions_done.join(' · ')}
-                                      </td>
-                                      <td>
-                                        {r.failures.length === 0 ? '—' : r.failures.join(' · ')}
-                                      </td>
+                              <div className="schedule-results">
+                                <table>
+                                  <thead>
+                                    <tr>
+                                      <th>Horário</th>
+                                      <th>Perfil</th>
+                                      <th>Status</th>
+                                      <th>Feito</th>
+                                      <th>Falhas</th>
                                     </tr>
-                                  ))}
-                                </tbody>
-                              </table>
+                                  </thead>
+                                  <tbody>
+                                    {resultsFor(c.id).map((r) => (
+                                      <tr key={r.id}>
+                                        <td className="mono">{formatDateTime(r.finished_at)}</td>
+                                        <td>{r.profile_name}</td>
+                                        <td>{r.status}</td>
+                                        <td className="warmup-cell-actions">
+                                          {r.actions_done.length === 0 ? (
+                                            <span className="muted">—</span>
+                                          ) : (
+                                            r.actions_done.map((a, i) => <div key={i}>{a}</div>)
+                                          )}
+                                        </td>
+                                        <td className="warmup-cell-failures">
+                                          {r.failures.length === 0 ? (
+                                            <span className="muted">—</span>
+                                          ) : (
+                                            r.failures.map((f, i) => <div key={i}>{f}</div>)
+                                          )}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
                             )}
                           </td>
                         </tr>

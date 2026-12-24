@@ -1,6 +1,7 @@
+import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
-import { isHelmReady } from '../../lib/helm'
+import { helm, isHelmReady } from '../../lib/helm'
 import helmLogo from '../../assets/helm-logo.png'
 
 const workspaceLinks = [
@@ -39,6 +40,19 @@ export function AppShell() {
     useApp()
   const location = useLocation()
   const title = titles[location.pathname] ?? 'Helm'
+  const [version, setVersion] = useState('')
+  const [connectionOpen, setConnectionOpen] = useState(false)
+
+  useEffect(() => {
+    if (!isHelmReady()) {
+      setVersion('dev')
+      return
+    }
+    helm()
+      .app.getVersion()
+      .then((value) => setVersion(value || 'dev'))
+      .catch(() => setVersion('dev'))
+  }, [])
 
   return (
     <div className="app">
@@ -81,13 +95,32 @@ export function AppShell() {
         </nav>
 
         <div className="sidebar-bottom">
-          <div className="connection">
-            <div className="connection-head">
+          <div className={`connection ${connectionOpen ? 'open' : ''}`}>
+            <button
+              type="button"
+              className="connection-toggle"
+              aria-expanded={connectionOpen}
+              onClick={() => setConnectionOpen((open) => !open)}
+            >
               <span className={`connection-dot ${connection?.ok ? '' : 'off'}`} />
-              {connection?.ok ? 'ixBrowser conectado' : 'ixBrowser offline'}
-            </div>
-            <p>{connection?.message ?? 'Verificando API local...'}</p>
+              <span className="connection-label">
+                {connection?.ok ? 'Conectado' : connection ? 'Offline' : 'Verificando'}
+              </span>
+              <span className={`connection-caret ${connectionOpen ? 'up' : ''}`} aria-hidden>
+                ▾
+              </span>
+            </button>
+            {connectionOpen ? (
+              <div className="connection-details">
+                <strong>{connection?.ok ? 'ixBrowser conectado' : 'ixBrowser offline'}</strong>
+                <p>{connection?.message ?? 'Verificando API local...'}</p>
+                {connection?.url ? (
+                  <p className="connection-url mono">{connection.url.replace(/\//g, '/\u200b')}</p>
+                ) : null}
+              </div>
+            ) : null}
           </div>
+          <div className="sidebar-version">Versão {version || '—'}</div>
         </div>
       </aside>
 
