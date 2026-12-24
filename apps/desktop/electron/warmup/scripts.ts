@@ -18,7 +18,7 @@
 /**
  * Prelúdio com utilitários injetados em todo script.
  */
-export const FB_HELPERS = `
+export const FB_HELPERS = String.raw`
 const __fb = {
   norm(text) {
     return String(text || '').replace(/\\s+/g, ' ').trim();
@@ -198,6 +198,170 @@ const __fb = {
   sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
   },
+
+  /**
+   * A página atual é uma página indisponível do Facebook?
+   *
+   * Mensagens reais observadas:
+   *  - "Este conteúdo não está disponível no momento"
+   *  - "Esta página não está disponível"
+   *  - "O link pode estar quebrado ou a página pode ter sido removida"
+   */
+  isBrokenPage() {
+    const text = String(document.body ? document.body.innerText : '')
+      .replace(/\s+/g, ' ')
+      .toLowerCase();
+    if (!text) return false;
+    // A home e páginas normais têm muito conteúdo; página de erro é curta.
+    if (text.length > 3000) return false;
+    return /conteúdo não está disponível|conteudo nao esta disponivel|página não está disponível|pagina nao esta disponivel|page isn't available|content isn't available|link pode estar quebrado|página pode ter sido removida|this content isn't available|this page isn't available/.test(
+      text,
+    );
+  },
+
+  /** Clica em "Ir para o Feed", quando a página de erro oferece o botão. */
+  goToFeedButton() {
+    const el = Array.from(document.querySelectorAll('[role="button"], a, span')).find((e) =>
+      /^(ir para o feed|go to feed)$/i.test(this.norm(e.textContent)),
+    );
+    if (!el) return false;
+    return this.tap(el);
+  },
+
+  /** Clicou no ícone de início do header? Usado para recuperar de página quebrada. */
+  goHome() {
+    const home = this.labeled().find((el) =>
+      /^(página inicial|pagina inicial|home|início|inicio)$/i.test(this.label(el)),
+    );
+    if (home && this.tap(home)) return true;
+    return false;
+  },
+
+  /**
+   * Botões "Seguir" visíveis.
+   *
+   * No feed o botão é uma div com role button, texto "Seguir" e sem
+   * aria-label, por isso a busca precisa considerar o texto do elemento.
+   *
+   * Só devolve botões dentro da viewport: clicar em coordenada fora da tela
+   * não tem efeito e fazia a ação reportar falha sem tentar de verdade.
+   */
+  followButtons() {
+    const out = [];
+    const vh = window.innerHeight;
+    const vw = window.innerWidth;
+    const candidates = Array.from(
+      document.querySelectorAll('[role="button"], button, [aria-label]'),
+    );
+    for (const el of candidates) {
+      const aria = this.label(el).toLowerCase();
+      const text = this.norm(el.textContent).toLowerCase();
+      const isFollow = /^(seguir|follow)$/.test(aria) || text === 'seguir' || text === 'follow';
+      if (!isFollow) continue;
+      if (/^seguindo|^following|deixar de seguir|unfollow/.test(aria)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      // Ignora botões fora da área visível.
+      if (r.bottom <= 0 || r.top >= vh || r.right <= 0 || r.left >= vw) continue;
+      out.push({
+        el,
+        x: Math.round(r.x + r.width / 2),
+        y: Math.round(r.y + r.height / 2),
+        text: this.norm(el.textContent),
+      });
+    }
+    return out;
+  },
+
+  /**
+   * Rola até o primeiro botão "Seguir" e devolve a coordenada atualizada.
+   *
+   * Usado quando existe botão na página mas nenhum na área visível.
+   */
+  scrollToFollowButton() {
+    const vh = window.innerHeight;
+    const candidates = Array.from(
+      document.querySelectorAll('[role="button"], button, [aria-label]'),
+    );
+    for (const el of candidates) {
+      const aria = this.label(el).toLowerCase();
+      const text = this.norm(el.textContent).toLowerCase();
+      const isFollow = /^(seguir|follow)$/.test(aria) || text === 'seguir' || text === 'follow';
+      if (!isFollow) continue;
+      if (/^seguindo|^following|deixar de seguir|unfollow/.test(aria)) continue;
+      const box = el.getBoundingClientRect();
+      if (box.width <= 0 || box.height <= 0) continue;
+      try {
+        el.scrollIntoView({ block: 'center' });
+      } catch (err) {
+        /* ignora */
+      }
+      const r = el.getBoundingClientRect();
+      if (r.bottom <= 0 || r.top >= vh) continue;
+      return {
+        ok: true,
+        x: Math.round(r.x + r.width / 2),
+        y: Math.round(r.y + r.height / 2),
+      };
+    }
+    return { ok: false };
+  },
+
+  /** Texto do botão (Seguir/Seguindo) para confirmar o resultado. */
+  followState(el) {
+    if (!el) return '';
+    const aria = this.label(el).toLowerCase();
+    const text = this.norm(el.textContent).toLowerCase();
+    return aria || text;
+  },
+
+  /**
+   * Links de perfis e páginas no feed.
+   *
+   * Os formatos reais são profile.php?id=..., /slug e
+   * https://www.facebook.com/slug, sempre com parâmetros de rastreio.
+   */
+  profileLinks() {
+    const blocked = [
+      'friends', 'watch', 'marketplace', 'gaming', 'groups', 'events', 'reels', 'reel',
+      'stories', 'messages', 'notifications', 'login', 'help', 'business', 'policies',
+      'privacy', 'saved', 'onthisday', 'crisisresponse', 'ads', 'ad_campaign', 'photo',
+      'share', 'sharer', 'l.php', 'hashtag', 'search', 'settings', 'bookmarks',
+    ];
+    const seen = new Set();
+    const out = [];
+
+    for (const a of Array.from(document.querySelectorAll('a[href]'))) {
+      const raw = a.getAttribute('href') || '';
+      if (!raw) continue;
+      const href = raw.split('?')[0].replace(/#.*$/, '');
+      if (!href) continue;
+
+      let normalized = '';
+      const absolute = raw.match(/^https:\/\/www\.facebook\.com\/(profile\.php\?id=\d+)/);
+      if (absolute) {
+        normalized = '/' + absolute[1];
+      } else if (/^https:\/\/www\.facebook\.com\/[A-Za-z0-9._-]+\/?$/.test(href)) {
+        normalized = href.replace('https://www.facebook.com', '');
+      } else if (/^profile\.php\?id=\d+$/.test(raw.split('&')[0])) {
+        normalized = '/' + raw.split('&')[0];
+      } else if (/^\/[A-Za-z0-9._-]+\/?$/.test(href)) {
+        normalized = href;
+      }
+      if (!normalized) continue;
+
+      const slug = normalized.replace(/^\//, '').replace(/\/$/, '').toLowerCase();
+      if (!slug || blocked.some((b) => slug === b || slug.startsWith(b + '/'))) continue;
+      if (slug.length < 3) continue;
+      if (seen.has(slug)) continue;
+      seen.add(slug);
+
+      const text = this.norm(a.textContent).slice(0, 40);
+      out.push({ href: normalized, name: text });
+      if (out.length >= 40) break;
+    }
+    return out;
+  },
 };
 `
 
@@ -211,7 +375,7 @@ export const COUNT_POSTS_SCRIPT = withHelpers('return __fb.posts().length;')
 
 /** Rola a página por um tempo, em passos com variação, simulando leitura. */
 export function scrollFeedScript(durationSeconds: number): string {
-  return withHelpers(`
+  return withHelpers(String.raw`
     const deadline = Date.now() + ${Math.round(durationSeconds * 1000)};
     let steps = 0;
     while (Date.now() < deadline) {
@@ -236,7 +400,7 @@ export function scrollFeedScript(durationSeconds: number): string {
  * do botão muda para Descurtir.
  */
 export function likePostsScript(amount: number): string {
-  return withHelpers(`
+  return withHelpers(String.raw`
     const limit = ${Math.max(1, Math.round(amount))};
     let liked = 0;
     const notes = [];
@@ -271,7 +435,7 @@ export function likePostsScript(amount: number): string {
  * para o motor usar o caminho nativo (CDP Input) e tentar de novo.
  */
 export function reactPostsScript(amount: number, aliases: string[]): string {
-  return withHelpers(`
+  return withHelpers(String.raw`
     const limit = ${Math.max(1, Math.round(amount))};
     const aliases = ${JSON.stringify(aliases.map((a) => a.toLowerCase()))};
     let reacted = 0;
@@ -326,7 +490,7 @@ export function reactPostsScript(amount: number, aliases: string[]): string {
  * Devolve as coordenadas do botão de reação do próximo post ainda sem
  * reação, para o motor mover o mouse de verdade com Input.dispatchMouseEvent.
  */
-export const REACT_TARGET_SCRIPT = withHelpers(`
+export const REACT_TARGET_SCRIPT = withHelpers(String.raw`
   const posts = __fb.posts();
   const pending = [];
   for (const post of posts) {
@@ -352,7 +516,7 @@ export const REACT_TARGET_SCRIPT = withHelpers(`
 `)
 
 /** Lê as opções do seletor aberto, com as coordenadas de cada uma. */
-export const REACTION_OPTIONS_SCRIPT = withHelpers(`
+export const REACTION_OPTIONS_SCRIPT = withHelpers(String.raw`
   const options = __fb.reactionOptions();
   if (options.length === 0) return { ok: false, reason: 'seletor fechado', options: [] };
   return {
@@ -377,7 +541,7 @@ export const REACTION_OPTIONS_SCRIPT = withHelpers(`
  * post é localizado pelo sufixo "ao post de X", porque o prefixo muda.
  */
 export function verifyReactionScript(targetLabel: string): string {
-  return withHelpers(`
+  return withHelpers(String.raw`
     const target = ${JSON.stringify(targetLabel || '')};
     const suffixMatch = target.match(/ao post de (.*)$/i);
     const subject = suffixMatch ? suffixMatch[1].trim().toLowerCase() : '';
@@ -401,7 +565,7 @@ export function verifyReactionScript(targetLabel: string): string {
 }
 
 /** Fecha o seletor de reações, se estiver aberto. */
-export const CLOSE_REACTIONS_SCRIPT = withHelpers(`
+export const CLOSE_REACTIONS_SCRIPT = withHelpers(String.raw`
   const options = __fb.reactionOptions();
   if (options.length === 0) return false;
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -412,13 +576,13 @@ export const CLOSE_REACTIONS_SCRIPT = withHelpers(`
 `)
 
 /** Confere se o post mais recente ficou com reação aplicada. */
-export const VERIFY_REACTED_SCRIPT = withHelpers(`
+export const VERIFY_REACTED_SCRIPT = withHelpers(String.raw`
   const posts = __fb.posts();
   return posts.some((p) => __fb.isReacted(p));
 `)
 
 /** Abre o primeiro story disponível. */
-export const OPEN_STORIES_SCRIPT = withHelpers(`
+export const OPEN_STORIES_SCRIPT = withHelpers(String.raw`
   const link = Array.from(document.querySelectorAll('a[href*="/stories/"]')).find(
     (a) => a.getBoundingClientRect().width > 0,
   );
@@ -427,7 +591,7 @@ export const OPEN_STORIES_SCRIPT = withHelpers(`
 `)
 
 /** Avança para o próximo story. */
-export const NEXT_STORY_SCRIPT = withHelpers(`
+export const NEXT_STORY_SCRIPT = withHelpers(String.raw`
   const btn = __fb.labeled().find((el) =>
     /^(próximo|proximo|next|avançar|avancar)/i.test(__fb.label(el)),
   );
@@ -436,35 +600,96 @@ export const NEXT_STORY_SCRIPT = withHelpers(`
 `)
 
 /** Fecha o visualizador de stories. */
-export const CLOSE_STORIES_SCRIPT = withHelpers(`
+export const CLOSE_STORIES_SCRIPT = withHelpers(String.raw`
   const btn = __fb.labeled().find((el) => /^(fechar|close)$/i.test(__fb.label(el)));
   if (btn && __fb.tap(btn)) return true;
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   return false;
 `)
 
-/** Coleta links de perfis visíveis, para a ação Visitar perfis. */
-export const COLLECT_PROFILE_LINKS_SCRIPT = withHelpers(`
-  const blocked = ['friends','watch','marketplace','gaming','groups','events','reels','stories','messages','notifications','login','help','business','policies','privacy'];
-  const seen = new Set();
-  const links = [];
-  for (const a of Array.from(document.querySelectorAll('a[href]'))) {
-    let href = (a.getAttribute('href') || '').split('?')[0];
-    href = href.replace('https://www.facebook.com', '').replace('https://web.facebook.com', '');
-    if (!/^\\/[A-Za-z0-9._-]{3,}\\/?$/.test(href)) continue;
-    const slug = href.replace(/\\//g, '').toLowerCase();
-    if (blocked.includes(slug)) continue;
-    if (seen.has(slug)) continue;
-    seen.add(slug);
-    links.push('/' + slug);
-    if (links.length >= 30) break;
+/** Coleta links de perfis e páginas no feed, para a ação Visitar perfis. */
+export const COLLECT_PROFILE_LINKS_SCRIPT = withHelpers(String.raw`
+  return __fb.profileLinks();
+`)
+
+/** Verifica se a página atual está quebrada/indisponível. */
+export const CHECK_BROKEN_PAGE_SCRIPT = withHelpers(String.raw`
+  return { broken: __fb.isBrokenPage(), url: location.href };
+`)
+
+/** Volta ao feed: tenta "Ir para o Feed", depois o ícone de início. */
+export const GO_HOME_SCRIPT = withHelpers(String.raw`
+  const before = location.href;
+
+  // Página de erro do Facebook oferece o botão "Ir para o Feed".
+  if (__fb.isBrokenPage() && __fb.goToFeedButton()) {
+    await __fb.sleep(2500);
+    return { ok: !__fb.isBrokenPage(), url: location.href, broken: __fb.isBrokenPage(), via: 'feed-button' };
   }
-  return links;
+
+  // Caso geral: ícone de início no header.
+  if (__fb.goHome()) {
+    await __fb.sleep(2500);
+    return { ok: !__fb.isBrokenPage(), url: location.href, broken: __fb.isBrokenPage(), via: 'home-icon' };
+  }
+
+  return { ok: false, url: location.href, broken: __fb.isBrokenPage(), via: 'none', before };
+`)
+
+/**
+ * Lista os botões "Seguir" disponíveis na página.
+ *
+ * Devolve as coordenadas para o motor clicar com mouse real, o que é mais
+ * confiável do que clique sintético em elementos do Facebook.
+ */
+export const FIND_FOLLOW_BUTTONS_SCRIPT = withHelpers(String.raw`
+  const buttons = __fb.followButtons();
+  return {
+    total: buttons.length,
+    buttons: buttons.map((b) => ({ x: b.x, y: b.y, text: b.text })),
+  };
+`)
+
+/** Conta quantos botões "Seguir" ainda restam na página. */
+export const COUNT_FOLLOW_BUTTONS_SCRIPT = withHelpers(String.raw`
+  return __fb.followButtons().length;
+`)
+
+/** Rola até o primeiro botão Seguir e devolve a coordenada visível. */
+export const SCROLL_TO_FOLLOW_SCRIPT = withHelpers(String.raw`
+  const result = __fb.scrollToFollowButton();
+  await __fb.sleep(400);
+  if (!result.ok) return result;
+  const again = __fb.scrollToFollowButton();
+  return again.ok ? again : result;
+`)
+
+/**
+ * Estado do feed em relação a botões Seguir.
+ *
+ * visible conta os que estão na área visível; total conta todos na página,
+ * inclusive fora da tela.
+ */
+export const FOLLOW_STATE_SCRIPT = withHelpers(String.raw`
+  let total = 0;
+  let visible = 0;
+  for (const el of Array.from(document.querySelectorAll('[role="button"], button, [aria-label]'))) {
+    const aria = __fb.label(el).toLowerCase();
+    const text = __fb.norm(el.textContent).toLowerCase();
+    const isFollow = /^(seguir|follow)$/.test(aria) || text === 'seguir' || text === 'follow';
+    if (!isFollow) continue;
+    if (/^seguindo|^following|deixar de seguir|unfollow/.test(aria)) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) continue;
+    total += 1;
+    if (r.bottom > 0 && r.top < window.innerHeight) visible += 1;
+  }
+  return { total, visible };
 `)
 
 /** Aceita solicitações de amizade pendentes. */
 export function acceptFriendRequestsScript(amount: number): string {
-  return withHelpers(`
+  return withHelpers(String.raw`
     const limit = ${Math.max(1, Math.round(amount))};
     let accepted = 0;
     for (const btn of __fb.labeled()) {
@@ -478,7 +703,7 @@ export function acceptFriendRequestsScript(amount: number): string {
 
 /** Segue páginas sugeridas. */
 export function followPagesScript(amount: number): string {
-  return withHelpers(`
+  return withHelpers(String.raw`
     const limit = ${Math.max(1, Math.round(amount))};
     let followed = 0;
     for (const btn of __fb.labeled()) {
@@ -492,7 +717,7 @@ export function followPagesScript(amount: number): string {
 
 /** Digita um comentário no primeiro post com caixa de texto. */
 export function commentScript(text: string): string {
-  return withHelpers(`
+  return withHelpers(String.raw`
     const boxes = Array.from(
       document.querySelectorAll('div[role="textbox"][contenteditable="true"]'),
     ).filter((el) => el.getBoundingClientRect().width > 0);
@@ -508,7 +733,7 @@ export function commentScript(text: string): string {
 }
 
 /** Envia o comentário digitado. */
-export const SUBMIT_COMMENT_SCRIPT = withHelpers(`
+export const SUBMIT_COMMENT_SCRIPT = withHelpers(String.raw`
   const box = document.activeElement;
   if (!box) return false;
   box.dispatchEvent(
@@ -519,7 +744,7 @@ export const SUBMIT_COMMENT_SCRIPT = withHelpers(`
 
 /** Envia solicitações de amizade. */
 export function addFriendsScript(amount: number): string {
-  return withHelpers(`
+  return withHelpers(String.raw`
     const limit = ${Math.max(1, Math.round(amount))};
     let sent = 0;
     for (const btn of __fb.labeled()) {
@@ -533,7 +758,7 @@ export function addFriendsScript(amount: number): string {
 
 /** Compartilha publicações do feed. */
 export function sharePostsScript(amount: number): string {
-  return withHelpers(`
+  return withHelpers(String.raw`
     const limit = ${Math.max(1, Math.round(amount))};
     let shared = 0;
     for (const post of __fb.posts()) {
@@ -558,7 +783,7 @@ export function sharePostsScript(amount: number): string {
 
 /** Explora o Marketplace rolando por alguns segundos. */
 export function marketplaceScript(durationSeconds: number): string {
-  return withHelpers(`
+  return withHelpers(String.raw`
     const deadline = Date.now() + ${Math.round(durationSeconds * 1000)};
     let steps = 0;
     while (Date.now() < deadline) {
