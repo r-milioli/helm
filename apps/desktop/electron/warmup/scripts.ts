@@ -1092,17 +1092,122 @@ export const COMMENT_VIEW_SCRIPT = withHelpers(String.raw`
   };
 `)
 
-/** Envia solicitações de amizade. */
-export function addFriendsScript(amount: number): string {
+/**
+ * Sorteia um botão "Adicionar aos amigos" visível.
+ *
+ * O Facebook não usa o rótulo "Adicionar amigo". Os rótulos reais são
+ * "Adicionar aos amigos" e "Adicionar NOME aos amigos". Cada pessoa ainda
+ * aparece com dois botões iguais, então a busca fica pelo nome e pelo texto
+ * visível.
+ */
+export function addFriendTargetScript(skipped: string[]): string {
   return withHelpers(String.raw`
-    const limit = ${Math.max(1, Math.round(amount))};
-    let sent = 0;
-    for (const btn of __fb.labeled()) {
-      if (sent >= limit) break;
-      if (!/adicionar amigo|add friend/i.test(__fb.label(btn))) continue;
-      if (__fb.tap(btn)) sent += 1;
+    const skipped = new Set(${JSON.stringify(skipped)}.map((s) => String(s).toLowerCase()));
+    const vh = window.innerHeight;
+    const vw = window.innerWidth;
+
+    function nameOf(el) {
+      const aria = __fb.label(el);
+      const m = aria.match(/^adicionar\s+(.+?)\s+aos amigos$/i) ||
+        aria.match(/^add\s+(.+?)\s+as (?:a )?friend$/i);
+      if (m) return m[1].trim();
+      return '';
     }
-    return sent;
+
+    function isAddFriend(el) {
+      const aria = __fb.label(el).toLowerCase();
+      const text = __fb.norm(el.textContent).toLowerCase();
+      if (/cancelar pedido|pedido enviado|cancel request|request sent/i.test(aria + ' ' + text)) {
+        return false;
+      }
+      return /^adicionar\s+.+\s+aos amigos$/.test(aria) ||
+        /^adicionar aos amigos$/.test(aria) ||
+        /^adicionar amigo$/.test(aria) ||
+        /^add friend$/.test(aria) ||
+        /^add\s+.+\s+as (?:a )?friend$/.test(aria) ||
+        text === 'adicionar aos amigos' ||
+        text === 'add friend';
+    }
+
+    function shuffle(list) {
+      const copy = list.slice();
+      for (let i = copy.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = copy[i];
+        copy[i] = copy[j];
+        copy[j] = tmp;
+      }
+      return copy;
+    }
+
+    const seen = new Set();
+    const candidates = [];
+    for (const el of Array.from(document.querySelectorAll('[role="button"], button, [aria-label]'))) {
+      if (!isAddFriend(el)) continue;
+      const name = nameOf(el) || __fb.norm(el.getAttribute('aria-label') || '');
+      if (!name) continue;
+      const key = name.toLowerCase();
+      if (skipped.has(key) || seen.has(key)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      // Prefere o botão com o texto visível "Adicionar aos amigos".
+      const hasText = /adicionar aos amigos|add friend/i.test(__fb.norm(el.textContent));
+      seen.add(key);
+      candidates.push({ el, name, hasText, y: r.top });
+    }
+
+    const near = candidates.filter((c) => c.y > -vh * 0.4 && c.y < vh * 1.6);
+    const pool = shuffle(near.length > 0 ? near : candidates);
+
+    if (pool.length === 0) {
+      return {
+        ok: false,
+        reason: candidates.length > 0 ? 'sem sugestão por perto' : 'sem botão de adicionar amigos',
+        pending: candidates.length,
+      };
+    }
+
+    for (const candidate of pool) {
+      try { candidate.el.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (err) {}
+      await __fb.sleep(350);
+      const r = candidate.el.getBoundingClientRect();
+      if (r.width <= 0 || r.bottom <= 0 || r.top >= vh || r.right <= 0 || r.left >= vw) continue;
+      return {
+        ok: true,
+        name: candidate.name,
+        x: Math.round(r.x + r.width / 2),
+        y: Math.round(r.y + r.height / 2),
+        pending: candidates.length,
+      };
+    }
+
+    return { ok: false, reason: 'botão de adicionar amigos fora da tela', pending: candidates.length };
+  `)
+}
+
+/** Confere se o pedido de amizade foi enviado para a pessoa. */
+export function addFriendConfirmScript(name: string): string {
+  return withHelpers(String.raw`
+    const wanted = ${JSON.stringify(name || '')}.trim().toLowerCase();
+    if (!wanted) return { ok: false };
+
+    const labels = __fb.labeled().map((el) => __fb.label(el).toLowerCase());
+    const cancelled = labels.some((l) =>
+      l.includes(wanted) && /cancelar pedido|cancel request/.test(l),
+    );
+    const stillOpen = labels.some((l) =>
+      l.includes(wanted) && /adicionar .+ aos amigos|add .+ as (?:a )?friend|add friend/.test(l),
+    );
+
+    const body = String(document.body ? document.body.innerText : '').toLowerCase();
+    const sentNearby = body.includes(wanted) && /pedido enviado|request sent/.test(body);
+
+    return {
+      ok: cancelled || (sentNearby && !stillOpen),
+      cancelled,
+      stillOpen,
+      sentNearby,
+    };
   `)
 }
 
