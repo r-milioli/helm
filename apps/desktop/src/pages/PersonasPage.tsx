@@ -6,6 +6,28 @@ import type { Persona } from '../lib/types'
 
 type PersonaForm = Omit<Persona, 'created_at' | 'updated_at'>
 type PersonaGenderSeed = 'homem' | 'mulher'
+type PersonaImageScenario =
+  | 'aleatorio'
+  | 'estudio'
+  | 'urbano'
+  | 'natureza'
+  | 'trabalho'
+  | 'casa'
+  | 'viagem'
+  | 'cafe'
+  | 'esporte'
+
+const IMAGE_SCENARIOS: Array<{ value: PersonaImageScenario; label: string }> = [
+  { value: 'aleatorio', label: 'Aleatório (variado)' },
+  { value: 'estudio', label: 'Estúdio' },
+  { value: 'urbano', label: 'Rua / cidade' },
+  { value: 'natureza', label: 'Natureza / parque' },
+  { value: 'trabalho', label: 'Ambiente de trabalho' },
+  { value: 'casa', label: 'Casa / cotidiano' },
+  { value: 'viagem', label: 'Viagem / ponto turístico' },
+  { value: 'cafe', label: 'Café / restaurante' },
+  { value: 'esporte', label: 'Esporte / atividade física' },
+]
 type PersonaSectionId =
   | 'identification'
   | 'personal'
@@ -309,6 +331,13 @@ export function PersonasPage() {
   const [seedGender, setSeedGender] = useState<PersonaGenderSeed | ''>('')
   const [seedAge, setSeedAge] = useState('30')
   const [generating, setGenerating] = useState<null | 'all' | PersonaSectionId>(null)
+  const [imageScenario, setImageScenario] = useState<PersonaImageScenario>('aleatorio')
+  const [generatingImage, setGeneratingImage] = useState(false)
+  const [imagePrompt, setImagePrompt] = useState('')
+  const [imageNegative, setImageNegative] = useState('')
+  const [imageSummary, setImageSummary] = useState('')
+  const [imageMeta, setImageMeta] = useState('')
+  const [imageAvoid, setImageAvoid] = useState<string[]>([])
 
   async function load() {
     setPersonas(await helm().db.listPersonas())
@@ -328,6 +357,7 @@ export function PersonasPage() {
     setForm(emptyForm)
     setSeedGender('')
     setSeedAge('30')
+    resetImagePrompt()
     setOpen(true)
   }
 
@@ -337,7 +367,17 @@ export function PersonasPage() {
     setSeedGender(g.includes('mulher') || g.includes('femin') ? 'mulher' : g ? 'homem' : '')
     const age = ageFromBirthDate(p.birth_date)
     setSeedAge(age ? String(age) : '30')
+    resetImagePrompt()
     setOpen(true)
+  }
+
+  function resetImagePrompt() {
+    setImagePrompt('')
+    setImageNegative('')
+    setImageSummary('')
+    setImageMeta('')
+    setImageAvoid([])
+    setImageScenario('aleatorio')
   }
 
   function setField(key: keyof PersonaForm, value: string) {
@@ -403,6 +443,68 @@ export function PersonasPage() {
     }
   }
 
+  async function runGenerateImagePrompt() {
+    if (generatingImage || busy) return
+    const filled = Object.entries(form).filter(
+      ([key, value]) => key !== 'id' && String(value || '').trim(),
+    )
+    if (filled.length === 0) {
+      toast(
+        'Dados insuficientes',
+        'Preencha alguns campos da Perssona antes de gerar o prompt de imagem.',
+        'warning',
+      )
+      return
+    }
+
+    setGeneratingImage(true)
+    try {
+      const persona: Record<string, string> = {}
+      for (const [key, value] of Object.entries(form)) {
+        if (key === 'id') continue
+        persona[key] = String(value ?? '')
+      }
+
+      const result = await helm().llm.generatePersonaImagePrompt({
+        persona,
+        scenario: imageScenario,
+        gender: effectiveGender,
+        age: effectiveAge,
+        avoid: imageAvoid,
+      })
+
+      if (!result.ok) {
+        toast('Falha ao gerar prompt', result.message, 'error')
+        return
+      }
+
+      setImagePrompt(result.prompt)
+      setImageNegative(result.negativePrompt)
+      setImageSummary(result.summary)
+      setImageMeta(
+        [result.ethnicity, result.scenario].filter(Boolean).join(' · ') +
+          (result.aspectRatio ? ` · ${result.aspectRatio}` : ''),
+      )
+      const combo = [result.ethnicity, result.scenario].filter(Boolean).join(' / ')
+      if (combo) setImageAvoid((prev) => [...prev.slice(-7), combo])
+      toast('Prompt gerado', result.summary || 'Prompt de imagem pronto para copiar.')
+    } catch (err) {
+      toast('Erro na IA', String(err), 'error')
+    } finally {
+      setGeneratingImage(false)
+    }
+  }
+
+  async function copyImagePrompt() {
+    if (!imagePrompt) return
+    try {
+      await navigator.clipboard.writeText(imagePrompt)
+      toast('Prompt copiado', 'Cole no gerador de imagens de sua preferência.')
+    } catch {
+      toast('Não foi possível copiar', 'Selecione o texto e copie manualmente.', 'error')
+    }
+  }
+
   async function save() {
     const label = form.full_name.trim() || form.username.trim()
     if (!label) {
@@ -423,6 +525,14 @@ export function PersonasPage() {
   }
 
   const busy = generating !== null
+  const formGenderRaw = String(form.gender ?? '').toLowerCase()
+  const effectiveGender: 'homem' | 'mulher' | '' =
+    formGenderRaw.includes('mulher') || formGenderRaw.includes('femin')
+      ? 'mulher'
+      : formGenderRaw
+        ? 'homem'
+        : seedGender
+  const effectiveAge = ageFromBirthDate(String(form.birth_date ?? '')) ?? (seedAge ? Number(seedAge) : null)
 
   return (
     <>
@@ -628,6 +738,103 @@ export function PersonasPage() {
                 </div>
               </section>
             ))}
+
+            <section className="form-section image-prompt-section">
+              <div className="form-section-head">
+                <div>
+                  <h4 className="form-section-title">9. Prompt de imagem (foto realista 4:3)</h4>
+                  <p className="panel-sub" style={{ margin: 0 }}>
+                    A IA lê todos os dados desta Perssona e escreve um prompt de foto realista,
+                    respeitando sexo e idade.
+                  </p>
+                </div>
+              </div>
+
+              <div className="image-prompt-controls">
+                <div className="form-field">
+                  <label>Cenário</label>
+                  <select
+                    className="field"
+                    value={imageScenario}
+                    disabled={generatingImage || busy}
+                    onChange={(e) => setImageScenario(e.target.value as PersonaImageScenario)}
+                  >
+                    {IMAGE_SCENARIOS.map((item) => (
+                      <option key={item.value} value={item.value}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={generatingImage || busy}
+                  onClick={() => void runGenerateImagePrompt()}
+                >
+                  {generatingImage ? 'Gerando…' : 'Gerar prompt de imagem'}
+                </button>
+              </div>
+
+              <p className="field-hint">
+                Sexo: {effectiveGender || 'não informado'} · Idade:{' '}
+                {effectiveAge ?? 'não informada'} · Etnia e cenário variam a cada geração. O prompt
+                sai em inglês, pronto para colar no gerador de imagens.
+              </p>
+
+              <div className="form-field" style={{ marginTop: 12 }}>
+                <label>Prompt gerado</label>
+                <textarea
+                  className="textarea image-prompt-text"
+                  readOnly
+                  value={imagePrompt}
+                  placeholder="Clique em “Gerar prompt de imagem” para criar o prompt com base nos dados da Perssona."
+                />
+              </div>
+
+              {imageMeta ? <p className="field-hint">{imageMeta}</p> : null}
+              {imageSummary ? <p className="field-hint">{imageSummary}</p> : null}
+
+              {imageNegative ? (
+                <div className="form-field" style={{ marginTop: 10 }}>
+                  <label>Prompt negativo (opcional)</label>
+                  <textarea className="textarea image-prompt-negative" readOnly value={imageNegative} />
+                </div>
+              ) : null}
+
+              <div className="image-prompt-actions">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={!imagePrompt}
+                  onClick={() => void copyImagePrompt()}
+                >
+                  Copiar prompt
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  disabled={!imagePrompt || generatingImage}
+                  onClick={() => void runGenerateImagePrompt()}
+                >
+                  Gerar outra variação
+                </button>
+                {imagePrompt ? (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => {
+                      setImagePrompt('')
+                      setImageNegative('')
+                      setImageSummary('')
+                      setImageMeta('')
+                    }}
+                  >
+                    Limpar
+                  </button>
+                ) : null}
+              </div>
+            </section>
           </div>
         </Modal>
       ) : null}

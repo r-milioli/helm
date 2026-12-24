@@ -14,6 +14,10 @@ import {
   type GeneratePersonaInput,
 } from './llm/persona-generate'
 import {
+  generatePersonaImagePrompt,
+  type GeneratePersonaImagePromptInput,
+} from './llm/persona-image-prompt'
+import {
   deleteAccount,
   deleteClient,
   deletePersona,
@@ -306,6 +310,14 @@ function registerIpc() {
       avoid: [...(input.avoid || []), ...existing],
     })
   })
+
+  ipcMain.handle(
+    'llm:generatePersonaImagePrompt',
+    async (_e, input: GeneratePersonaImagePromptInput) => {
+      llmClient.loadFromSettings(getSettings())
+      return generatePersonaImagePrompt(llmClient, input)
+    },
+  )
 }
 
 app.whenReady().then(async () => {

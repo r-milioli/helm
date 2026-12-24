@@ -140,7 +140,7 @@ function keysForRequest(section?: PersonaSectionId): string[] {
     .filter((k) => !(PERSONA_SKIP_KEYS as readonly string[]).includes(k))
 }
 
-function extractJsonObject(text: string): Record<string, unknown> | null {
+export function extractJsonObject(text: string): Record<string, unknown> | null {
   const trimmed = text.trim()
   try {
     const direct = JSON.parse(trimmed) as unknown

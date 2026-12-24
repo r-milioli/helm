@@ -135,6 +135,31 @@ interface HelmApi {
       fields: Record<string, string>
       message: string
     }>
+    generatePersonaImagePrompt: (input: {
+      persona: Record<string, string>
+      scenario?:
+        | 'aleatorio'
+        | 'estudio'
+        | 'urbano'
+        | 'natureza'
+        | 'trabalho'
+        | 'casa'
+        | 'viagem'
+        | 'cafe'
+        | 'esporte'
+      gender?: 'homem' | 'mulher' | ''
+      age?: number | null
+      avoid?: string[]
+    }) => Promise<{
+      ok: boolean
+      prompt: string
+      negativePrompt: string
+      summary: string
+      ethnicity: string
+      scenario: string
+      aspectRatio: '4:3'
+      message: string
+    }>
   }
   warmup: {
     listProfiles: () => Promise<WarmupProfile[]>

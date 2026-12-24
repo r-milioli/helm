@@ -46,6 +46,13 @@ const helm = {
       current?: Record<string, string>
       avoid?: Array<{ full_name?: string; username?: string; email?: string }>
     }) => ipcRenderer.invoke('llm:generatePersona', input),
+    generatePersonaImagePrompt: (input: {
+      persona: Record<string, string>
+      scenario?: string
+      gender?: 'homem' | 'mulher' | ''
+      age?: number | null
+      avoid?: string[]
+    }) => ipcRenderer.invoke('llm:generatePersonaImagePrompt', input),
   },
   warmup: {
     listProfiles: () => ipcRenderer.invoke('warmup:listProfiles'),

@@ -688,6 +688,56 @@ tbody tr:hover {
   }
 }
 
+.image-prompt-section {
+  padding: 16px 16px 14px;
+  border: 1px solid var(--blue-tint);
+  border-radius: 12px;
+  background: var(--blue-soft);
+  margin-top: 20px;
+}
+
+.image-prompt-section .panel-sub {
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: var(--muted);
+  max-width: 640px;
+}
+
+.image-prompt-controls {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) auto;
+  gap: 10px;
+  align-items: end;
+  margin-bottom: 10px;
+}
+
+.image-prompt-text {
+  min-height: 150px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.image-prompt-negative {
+  min-height: 64px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.image-prompt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+@media (max-width: 760px) {
+  .image-prompt-controls {
+    grid-template-columns: 1fr;
+  }
+}
+
 .muted.tiny {
   font-size: 11px;
   margin-top: 4px;
