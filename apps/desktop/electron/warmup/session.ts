@@ -73,6 +73,10 @@ export async function runWarmupSession(input: SessionInput): Promise<SessionResu
   const failures: string[] = []
   const summary: string[] = []
 
+  // Alvos já usados nesta sessão. A sessão executa uma interação por vez e
+  // passa a lista adiante para as ações não repetirem o mesmo post.
+  const seen = new Set<string>()
+
   const defs = enabledDefs(actions)
   if (defs.length === 0) {
     return { actionsDone: [], failures: ['Nenhuma ação ligada nesta campanha'] }
@@ -123,6 +127,7 @@ export async function runWarmupSession(input: SessionInput): Promise<SessionResu
       isAborted,
       log,
       comments,
+      seen,
     }
     try {
       const result = await runner(ctx)
@@ -148,7 +153,7 @@ export async function runWarmupSession(input: SessionInput): Promise<SessionResu
     if (!runner) return
     const config = actions[def.key]
     const amount = randInt(config.min, config.max)
-    const ctx: WarmupActionContext = { cdp, amount, isAborted, log, comments }
+    const ctx: WarmupActionContext = { cdp, amount, isAborted, log, comments, seen }
     try {
       const result = await runner(ctx)
       if (result.done > 0) {

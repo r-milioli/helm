@@ -56,11 +56,38 @@ interface CommentCheck {
 }
 
 /**
+ * Rola o feed entre um comentário e outro.
+ *
+ * A ação não comenta posts em sequência: depois de cada comentário ela lê o
+ * feed por um trecho variável, às vezes volta um pouco, e só então procura
+ * outro post. É isso que evita o padrão "primeiro, segundo, terceiro...".
+ */
+async function readFeedBetweenComments(cdp: CdpSession, isAborted: () => boolean): Promise<void> {
+  const steps = 1 + Math.floor(Math.random() * 3)
+  for (let i = 0; i < steps && !isAborted(); i += 1) {
+    // De vez em quando volta um pouco, como quem relê algo.
+    const up = Math.random() < 0.18
+    const distance = up
+      ? 200 + Math.floor(Math.random() * 400)
+      : 260 + Math.floor(Math.random() * 620)
+    await cdp
+      .eval(
+        `window.scrollBy({ top: ${up ? '-' : ''}${distance}, behavior: 'smooth' }); true`,
+      )
+      .catch(() => false)
+    await humanPause(900, 2100)
+  }
+}
+
+/**
  * Comenta em posts do feed usando a lista pronta de comentários.
  *
  * No Facebook a caixa "Comente…" não fica aberta no feed. É preciso clicar
  * em "Comentar no post de X", digitar, publicar e voltar ao feed — o clique
  * abre o post ou o visualizador de foto.
+ *
+ * A escolha do post é sorteada entre os que estão por perto, e entre um
+ * comentário e outro o perfil lê o feed, em vez de comentar posts seguidos.
  */
 export const commentAction: WarmupActionRunner = async (ctx) => {
   await ensureFacebook(ctx.cdp)
@@ -74,10 +101,24 @@ export const commentAction: WarmupActionRunner = async (ctx) => {
 
   let done = 0
   const failures: string[] = []
-  const skipped: string[] = []
+  // Posts já comentados nesta sessão: a ação roda uma interação por vez, então
+  // a memória precisa vir da sessão, não de uma variável local.
+  const seen = ctx.seen ?? new Set<string>()
+  const skipped = Array.from(seen)
+    .filter((key) => key.startsWith('comment:'))
+    .map((key) => key.slice('comment:'.length))
   let index = 0
   let attempts = 0
-  const maxAttempts = target * 4
+  const maxAttempts = target * 5
+  let scrollsWithoutTarget = 0
+
+  // Já comentou neste perfil nesta sessão? Então lê o feed antes de escolher
+  // o próximo post — é isso que impede comentários em posts seguidos quando a
+  // sessão chama a ação várias vezes, uma interação por vez.
+  if (skipped.length > 0 && !ctx.isAborted()) {
+    await returnToFeed(ctx.cdp)
+    await readFeedBetweenComments(ctx.cdp, ctx.isAborted)
+  }
 
   while (done < target && attempts < maxAttempts && !ctx.isAborted()) {
     attempts += 1
@@ -91,15 +132,29 @@ export const commentAction: WarmupActionRunner = async (ctx) => {
       .catch(() => ({ ok: false, reason: 'erro ao achar o botão de comentar' }) as CommentTarget)
 
     if (!point?.ok || typeof point.x !== 'number' || typeof point.y !== 'number') {
-      if (point?.reason && !failures.includes(point.reason)) failures.push(point.reason)
-      await ctx.cdp
-        .eval('window.scrollBy({ top: 700 + Math.floor(Math.random() * 500), behavior: "smooth" }); true')
-        .catch(() => false)
-      await humanPause(1200, 2200)
+      const reason = point?.reason
+      if (reason && reason !== 'sem post por perto' && reason !== 'sem botão de comentar') {
+        if (!failures.includes(reason)) failures.push(reason)
+      }
+
+      // Sem post por perto: lê o feed e procura de novo.
+      scrollsWithoutTarget += 1
+      if (scrollsWithoutTarget >= 4) {
+        // Muitas tentativas no mesmo ponto: volta ao topo e recomeça a leitura.
+        scrollsWithoutTarget = 0
+        await ctx.cdp.eval('window.scrollTo({ top: 0, behavior: "smooth" }); true').catch(() => false)
+        await humanPause(1200, 2400)
+      } else {
+        await readFeedBetweenComments(ctx.cdp, ctx.isAborted)
+      }
       continue
     }
 
-    if (point.subject) skipped.push(point.subject)
+    scrollsWithoutTarget = 0
+    if (point.subject) {
+      skipped.push(point.subject)
+      seen.add(`comment:${point.subject}`)
+    }
 
     await ctx.cdp.hoverAt(point.x, point.y)
     await humanPause(200, 450)
@@ -126,7 +181,7 @@ export const commentAction: WarmupActionRunner = async (ctx) => {
     await ctx.cdp.insertText(text).catch(() => undefined)
     await humanPause(500, 900)
 
-    let typed = await ctx.cdp
+    const typed = await ctx.cdp
       .eval<CommentBox>(COMMENT_BOX_SCRIPT)
       .catch(() => ({ ok: false }) as CommentBox)
 
@@ -170,16 +225,18 @@ export const commentAction: WarmupActionRunner = async (ctx) => {
 
     if (posted) {
       done += 1
+      if (point.subject) ctx.log(`Comentário publicado no post de ${point.subject}`)
     } else if (!failures.includes('comentário não confirmado')) {
       failures.push('comentário não confirmado')
     }
 
     await humanPause(900, 1600)
     await returnToFeed(ctx.cdp)
-    await ctx.cdp
-      .eval('window.scrollBy({ top: 700 + Math.floor(Math.random() * 500), behavior: "smooth" }); true')
-      .catch(() => false)
-    await humanPause(1000, 2000)
+
+    // Entre um comentário e outro, lê o feed: nunca comenta posts seguidos.
+    if (done < target) {
+      await readFeedBetweenComments(ctx.cdp, ctx.isAborted)
+    }
   }
 
   await returnToFeed(ctx.cdp)

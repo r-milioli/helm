@@ -716,16 +716,17 @@ export function followPagesScript(amount: number): string {
 }
 
 /**
- * Localiza o próximo botão "Comentar no post de X".
+ * Sorteia um post para comentar entre os que estão por perto.
  *
- * No feed a caixa de comentário não existe até clicar nesse botão. O clique
- * abre o post (ou o visualizador de foto) e só então aparece "Comente…".
+ * O feed era percorrido sempre do primeiro post para o próximo, o que gerava
+ * comentários em posts seguidos. Aqui os candidatos próximos da área visível
+ * são embaralhados, e a ação escolhe um deles. Quando não há nenhum por perto,
+ * devolve `near: 0` para a ação rolar antes de tentar de novo.
  */
 export function commentTargetScript(skipped: string[]): string {
   return withHelpers(String.raw`
     const skipped = new Set(${JSON.stringify(skipped)}.map((s) => String(s).toLowerCase()));
     const vh = window.innerHeight;
-    const vw = window.innerWidth;
 
     function subjectOf(label) {
       const m = String(label || '').match(/(?:post de|post by|foto de|photo (?:of|by))\s+(.+?)(?:,\s*[\d.]|$)/i);
@@ -736,8 +737,19 @@ export function commentTargetScript(skipped: string[]): string {
       return /^(comentar no post|comment on|deixe um coment[aá]rio|leave a comment)/i.test(__fb.label(el));
     }
 
+    function shuffle(list) {
+      const copy = list.slice();
+      for (let i = copy.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = copy[i];
+        copy[i] = copy[j];
+        copy[j] = tmp;
+      }
+      return copy;
+    }
+
     const buttons = __fb.labeled().filter(isCommentButton);
-    let chosen = null;
+    const candidates = [];
 
     for (const el of buttons) {
       const label = __fb.label(el);
@@ -745,41 +757,47 @@ export function commentTargetScript(skipped: string[]): string {
       if (skipped.has(subject.toLowerCase())) continue;
       const r = el.getBoundingClientRect();
       if (r.width <= 0 || r.height <= 0) continue;
-      if (r.bottom > 48 && r.top < vh - 48 && r.right > 0 && r.left < vw) {
-        chosen = { el, label, subject };
-        break;
-      }
+      candidates.push({ el, label, subject, y: r.top });
     }
 
-    if (!chosen) {
-      for (const el of buttons) {
-        const label = __fb.label(el);
-        const subject = subjectOf(label);
-        if (skipped.has(subject.toLowerCase())) continue;
-        chosen = { el, label, subject };
-        break;
-      }
+    // Só considera o que está perto da leitura atual: pular direto para um
+    // post muito distante não parece comportamento humano. A janela é ampla
+    // o bastante para haver escolha de verdade entre vários posts.
+    const near = candidates.filter((c) => c.y > -vh * 0.5 && c.y < vh * 2.2);
+    const pool = shuffle(near);
+
+    if (pool.length === 0) {
+      return {
+        ok: false,
+        reason: nearestReason(),
+        near: 0,
+        pending: candidates.length,
+        total: buttons.length,
+      };
     }
 
-    if (!chosen) {
-      return { ok: false, reason: 'sem botão de comentar', total: buttons.length };
+    function nearestReason() {
+      return candidates.length > 0 ? 'sem post por perto' : 'sem botão de comentar';
     }
 
-    try { chosen.el.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (err) {}
-    await __fb.sleep(400);
-    const r = chosen.el.getBoundingClientRect();
-    if (r.width <= 0 || r.bottom <= 0 || r.top >= vh) {
-      return { ok: false, reason: 'botão de comentar fora da tela', label: chosen.label };
+    for (const candidate of pool) {
+      try { candidate.el.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (err) {}
+      await __fb.sleep(350);
+      const r = candidate.el.getBoundingClientRect();
+      if (r.width <= 0 || r.bottom <= 0 || r.top >= vh) continue;
+      return {
+        ok: true,
+        label: candidate.label,
+        subject: candidate.subject,
+        x: Math.round(r.x + r.width / 2),
+        y: Math.round(r.y + r.height / 2),
+        near: pool.length,
+        pending: candidates.length,
+        total: buttons.length,
+      };
     }
 
-    return {
-      ok: true,
-      label: chosen.label,
-      subject: chosen.subject,
-      x: Math.round(r.x + r.width / 2),
-      y: Math.round(r.y + r.height / 2),
-      total: buttons.length,
-    };
+    return { ok: false, reason: 'botão de comentar fora da tela', near: 0, pending: candidates.length };
   `)
 }
 

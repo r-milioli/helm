@@ -12,6 +12,12 @@ export interface WarmupActionContext {
   log: (message: string) => void
   /** Comentários disponíveis para a ação Comentar. */
   comments: string[]
+  /**
+   * Memória da sessão inteira, para as ações não repetirem o mesmo alvo.
+   * A sessão chama a ação dezenas de vezes, uma interação por vez; sem isso
+   * a ação não saberia em quais posts já comentou.
+   */
+  seen?: Set<string>
 }
 
 export interface WarmupActionResult {
