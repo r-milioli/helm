@@ -34,6 +34,13 @@ import { ixClient } from '../ixbrowser/client'
 import { connectToProfileBrowser, type CdpSession } from './cdp'
 import { runWarmupSession } from './session'
 import { listProfilesByTag, type IxProfileSummary } from './profiles'
+import {
+  computeFirstRunAt,
+  computeNextRunAfter,
+  isPastEndDate,
+  parseInstant,
+  validateSchedule,
+} from './schedule'
 import { sleep } from './types'
 
 interface RunControl {
@@ -248,44 +255,12 @@ async function runProfile(
 }
 
 function resolveNextRun(campaign: WarmupCampaignRow, from = new Date()): string {
-  const kind = campaign.schedule_kind
-  if (kind === 'immediate' || kind === 'once') return ''
-
-  const allowed = campaign.weekdays
-
-  if (kind === 'interval') {
-    const minutes = Math.max(1, campaign.interval_minutes || 60)
-    const next = new Date(from.getTime() + minutes * 60_000)
-    if (allowed.length === 0) return next.toISOString()
-    for (let i = 0; i < 8; i += 1) {
-      const candidate = new Date(next.getTime() + i * 24 * 60 * 60_000)
-      if (allowed.includes(candidate.getDay())) return candidate.toISOString()
-    }
-    return next.toISOString()
-  }
-
-  // daily
-  const base = campaign.scheduled_at ? new Date(campaign.scheduled_at) : from
-  const hour = base.getHours()
-  const minute = base.getMinutes()
-  const next = new Date(from.getTime())
-  next.setDate(next.getDate() + 1)
-  next.setHours(hour, minute, 0, 0)
-  if (allowed.length === 0) return next.toISOString()
-  for (let i = 0; i < 8; i += 1) {
-    if (allowed.includes(next.getDay())) return next.toISOString()
-    next.setDate(next.getDate() + 1)
-  }
-  return next.toISOString()
+  return computeNextRunAfter(campaign, from)
 }
 
 function withinEndDate(campaign: WarmupCampaignRow): boolean {
   if (!campaign.end_date) return true
-  const end = new Date(campaign.end_date)
-  if (Number.isNaN(end.getTime())) return true
-  // Fim do dia escolhido.
-  end.setHours(23, 59, 59, 999)
-  return Date.now() <= end.getTime()
+  return !isPastEndDate(campaign.end_date)
 }
 
 /** Monta a fila de perfis da campanha, pulando os já concluídos com sucesso. */
@@ -494,13 +469,39 @@ export async function createCampaignAndRun(
 ): Promise<{ ok: boolean; message: string; campaign?: WarmupCampaignRow }> {
   const actions = input.actions ?? defaultWarmupActions()
   const kind = input.schedule_kind ?? 'immediate'
+  const now = new Date()
+
+  const check = validateSchedule(
+    {
+      schedule_kind: kind,
+      scheduled_at: input.scheduled_at,
+      weekdays: input.weekdays,
+      interval_minutes: input.interval_minutes,
+      end_date: input.end_date,
+    },
+    now,
+  )
+  if (!check.ok) {
+    return { ok: false, message: check.message }
+  }
+
+  const nextRunAt = computeFirstRunAt(
+    {
+      schedule_kind: kind,
+      scheduled_at: input.scheduled_at,
+      weekdays: input.weekdays,
+      interval_minutes: input.interval_minutes,
+      end_date: input.end_date,
+    },
+    now,
+  )
 
   const row = upsertWarmupCampaign({
     ...input,
     actions,
     schedule_kind: kind,
     status: 'agendada',
-    next_run_at: kind === 'immediate' ? new Date().toISOString() : input.scheduled_at ?? '',
+    next_run_at: nextRunAt,
   })
 
   if (kind === 'immediate') {
@@ -514,9 +515,24 @@ export async function createCampaignAndRun(
         campaign: row,
       }
     }
+    return { ok: true, message: 'Campanha criada', campaign: row }
   }
 
-  return { ok: true, message: 'Campanha criada', campaign: row }
+  const when = parseInstant(row.next_run_at)
+  const label = when
+    ? when.toLocaleString('pt-BR', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : ''
+  return {
+    ok: true,
+    message: label ? `Agendada para ${label}.` : 'Campanha agendada.',
+    campaign: row,
+  }
 }
 
 export function pauseCampaign(campaignId: string): { ok: boolean; message: string } {
@@ -545,10 +561,24 @@ export function resumeCampaign(campaignId: string): { ok: boolean; message: stri
   }
 
   // Disparo único: mantém a data original se ainda estiver no futuro.
+  // Se o horário já passou, a retomada dispara assim que o agendador tickar.
   if (campaign.schedule_kind === 'once' || campaign.schedule_kind === 'immediate') {
-    const original = campaign.scheduled_at ? new Date(campaign.scheduled_at).getTime() : 0
-    const next = original > Date.now() ? campaign.scheduled_at : new Date().toISOString()
+    const original = parseInstant(campaign.scheduled_at)
+    const next =
+      original && original.getTime() > Date.now()
+        ? campaign.scheduled_at
+        : new Date().toISOString()
     updateWarmupCampaign(campaignId, { status: 'agendada', next_run_at: next })
+    return { ok: true, message: 'Campanha retomada' }
+  }
+
+  // Recorrente: se ainda não rodou e o horário marcado está no futuro, respeita.
+  const scheduled = parseInstant(campaign.scheduled_at)
+  if (!campaign.last_run_at && scheduled && scheduled.getTime() > Date.now()) {
+    updateWarmupCampaign(campaignId, {
+      status: 'agendada',
+      next_run_at: computeFirstRunAt(campaign),
+    })
     return { ok: true, message: 'Campanha retomada' }
   }
 
@@ -597,16 +627,32 @@ async function schedulerTick() {
 
   for (const campaign of campaigns) {
     if (campaign.status !== 'agendada') continue
-    if (!campaign.next_run_at) continue
-    const due = new Date(campaign.next_run_at)
-    if (Number.isNaN(due.getTime())) continue
+
+    // Campanha agendada sem próximo horário: recalcula em vez de disparar agora.
+    let nextRunAt = campaign.next_run_at
+    if (!nextRunAt) {
+      nextRunAt =
+        campaign.schedule_kind === 'immediate'
+          ? new Date().toISOString()
+          : computeFirstRunAt(campaign)
+      if (!nextRunAt) continue
+      updateWarmupCampaign(campaign.id, { next_run_at: nextRunAt })
+    }
+
+    const due = parseInstant(nextRunAt)
+    if (!due) continue
     if (due.getTime() > now) continue
     if (!withinEndDate(campaign)) {
       updateWarmupCampaign(campaign.id, { status: 'concluida', next_run_at: '' })
       continue
     }
     const allowed = campaign.weekdays
-    if (allowed.length > 0 && !allowed.includes(new Date().getDay())) {
+    if (
+      campaign.schedule_kind !== 'once' &&
+      campaign.schedule_kind !== 'immediate' &&
+      allowed.length > 0 &&
+      !allowed.includes(new Date().getDay())
+    ) {
       updateWarmupCampaign(campaign.id, {
         status: 'agendada',
         next_run_at: resolveNextRun(campaign, new Date(now + 60_000)),

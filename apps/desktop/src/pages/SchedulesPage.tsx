@@ -197,9 +197,17 @@ export function SchedulesPage() {
                         </td>
                         <td>
                           {KIND_LABEL[c.schedule_kind] ?? c.schedule_kind}
-                          <div className="muted-line">{weekdaysLabel(c.weekdays)}</div>
+                          <div className="muted-line">
+                            {c.scheduled_at ? formatDateTime(c.scheduled_at) : '—'}
+                          </div>
+                          {c.schedule_kind === 'daily' || c.schedule_kind === 'interval' ? (
+                            <div className="muted-line">{weekdaysLabel(c.weekdays)}</div>
+                          ) : null}
                           {c.schedule_kind === 'interval' ? (
                             <div className="muted-line">a cada {c.interval_minutes} min</div>
+                          ) : null}
+                          {c.end_date ? (
+                            <div className="muted-line">até {formatDateTime(c.end_date)}</div>
                           ) : null}
                         </td>
                         <td>
@@ -230,10 +238,21 @@ export function SchedulesPage() {
                             {c.status === 'agendada' && !isActive ? (
                               <button
                                 className="btn btn-secondary btn-sm"
-                                onClick={() => act('start', c)}
+                                onClick={() => {
+                                  if (
+                                    c.next_run_at &&
+                                    new Date(c.next_run_at).getTime() > Date.now() &&
+                                    !confirm(
+                                      `Esta campanha está marcada para ${formatDateTime(c.next_run_at)}. Iniciar agora mesmo assim?`,
+                                    )
+                                  ) {
+                                    return
+                                  }
+                                  void act('start', c)
+                                }}
                                 disabled={busy}
                               >
-                                Iniciar
+                                Iniciar agora
                               </button>
                             ) : null}
                             {c.status !== 'cancelada' && c.status !== 'concluida' ? (

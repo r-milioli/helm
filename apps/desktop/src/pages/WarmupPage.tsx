@@ -3,6 +3,13 @@ import { Modal } from '../components/ui/Modal'
 import { SearchableSelect } from '../components/ui/SearchableSelect'
 import { useApp } from '../context/AppContext'
 import { asList, helm, pickId, pickName } from '../lib/helm'
+import {
+  defaultFutureSlot,
+  formatDateTimeBr,
+  isFutureIso,
+  todayInput,
+  toIso,
+} from '../lib/schedule'
 import { WEEKDAY_LABELS, WEEKDAY_ORDER, type WarmupEngineState, type WarmupProfile } from '../lib/types'
 import {
   actionConfig,
@@ -24,26 +31,16 @@ interface ScheduleForm {
   endDate: string
 }
 
-const todayInput = () => {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
-const emptySchedule = (): ScheduleForm => ({
-  kind: 'immediate',
-  date: todayInput(),
-  time: '09:00',
-  weekdays: [],
-  intervalMinutes: 120,
-  endDate: '',
-})
-
-function toIso(date: string, time: string): string {
-  if (!date) return ''
-  const [y, m, d] = date.split('-').map(Number)
-  const [hh, mm] = (time || '00:00').split(':').map(Number)
-  const dt = new Date(y, (m || 1) - 1, d || 1, hh || 0, mm || 0, 0, 0)
-  return Number.isNaN(dt.getTime()) ? '' : dt.toISOString()
+const emptySchedule = (): ScheduleForm => {
+  const slot = defaultFutureSlot()
+  return {
+    kind: 'once',
+    date: slot.date,
+    time: slot.time,
+    weekdays: [],
+    intervalMinutes: 120,
+    endDate: '',
+  }
 }
 
 function formatTime(iso: string): string {
@@ -212,7 +209,7 @@ export function WarmupPage() {
     }
     return {
       ...base,
-      scheduled_at: new Date().toISOString(),
+      scheduled_at: toIso(form.date, form.time),
       weekdays: form.weekdays,
       interval_minutes: Math.max(1, form.intervalMinutes),
       end_date: form.endDate ? toIso(form.endDate, '23:59') : '',
@@ -234,14 +231,36 @@ export function WarmupPage() {
     await loadEngine()
   }
 
+  function openSchedule() {
+    if (!canStart) {
+      toast('Configuração incompleta', 'Escolha o alvo e pelo menos uma ação.', 'warning')
+      return
+    }
+    setSchedule(emptySchedule())
+    setScheduleOpen(true)
+  }
+
   async function confirmSchedule() {
-    const kind = schedule.kind
-    if (kind !== 'interval' && (!schedule.date || !schedule.time)) {
+    const kind = schedule.kind === 'immediate' ? 'once' : schedule.kind
+    if (!schedule.date || !schedule.time) {
       toast('Data e hora', 'Informe a data e a hora do agendamento.', 'warning')
       return
     }
     if (kind === 'interval' && schedule.intervalMinutes < 1) {
       toast('Intervalo inválido', 'Informe o intervalo em minutos.', 'warning')
+      return
+    }
+    const scheduledAt = toIso(schedule.date, schedule.time)
+    if (!scheduledAt || !isFutureIso(scheduledAt)) {
+      toast(
+        'Horário já passou',
+        'Escolha uma data e hora futuras. O agendamento não dispara na hora se o horário já passou.',
+        'warning',
+      )
+      return
+    }
+    if (schedule.endDate && schedule.endDate < schedule.date) {
+      toast('Data de término', 'A data de término é anterior à primeira execução.', 'warning')
       return
     }
     const payload = buildPayload(kind, schedule)
@@ -250,7 +269,7 @@ export function WarmupPage() {
       toast('Falha ao agendar', res.message, 'error')
       return
     }
-    toast('Agendamento criado', 'Veja os detalhes em Agendamentos.')
+    toast('Agendamento criado', res.message || `Primeira execução: ${formatDateTimeBr(scheduledAt)}`)
     setScheduleOpen(false)
     setSchedule(emptySchedule())
     await loadEngine()
@@ -281,7 +300,7 @@ export function WarmupPage() {
           </button>
           <button
             className="btn btn-secondary"
-            onClick={() => setScheduleOpen(true)}
+            onClick={openSchedule}
             disabled={!connection?.ok}
           >
             Agendar
@@ -577,28 +596,27 @@ export function WarmupPage() {
               </select>
             </div>
 
-            {schedule.kind !== 'interval' ? (
-              <>
-                <div className="form-field">
-                  <label>Data</label>
-                  <input
-                    className="field"
-                    type="date"
-                    value={schedule.date}
-                    onChange={(e) => setSchedule((prev) => ({ ...prev, date: e.target.value }))}
-                  />
-                </div>
-                <div className="form-field">
-                  <label>Hora</label>
-                  <input
-                    className="field"
-                    type="time"
-                    value={schedule.time}
-                    onChange={(e) => setSchedule((prev) => ({ ...prev, time: e.target.value }))}
-                  />
-                </div>
-              </>
-            ) : (
+            <div className="form-field">
+              <label>{schedule.kind === 'interval' ? 'Primeira execução — data' : 'Data'}</label>
+              <input
+                className="field"
+                type="date"
+                min={todayInput()}
+                value={schedule.date}
+                onChange={(e) => setSchedule((prev) => ({ ...prev, date: e.target.value }))}
+              />
+            </div>
+            <div className="form-field">
+              <label>{schedule.kind === 'interval' ? 'Primeira execução — hora' : 'Hora'}</label>
+              <input
+                className="field"
+                type="time"
+                value={schedule.time}
+                onChange={(e) => setSchedule((prev) => ({ ...prev, time: e.target.value }))}
+              />
+            </div>
+
+            {schedule.kind === 'interval' ? (
               <div className="form-field full">
                 <label>Intervalo (minutos)</label>
                 <input
@@ -611,10 +629,24 @@ export function WarmupPage() {
                   }
                 />
                 <p className="field-hint">
-                  Começa assim que o agendamento for confirmado e repete a cada intervalo.
+                  A primeira execução espera a data e a hora acima. Depois, repete a cada intervalo.
                 </p>
               </div>
-            )}
+            ) : null}
+
+            <div className="form-field full">
+              <p className="field-hint">
+                Primeira execução:{' '}
+                <strong>
+                  {formatDateTimeBr(toIso(schedule.date, schedule.time))}
+                </strong>
+                {schedule.kind === 'daily'
+                  ? ' e depois todos os dias neste horário.'
+                  : schedule.kind === 'interval'
+                    ? ` e depois a cada ${Math.max(1, schedule.intervalMinutes)} minuto(s).`
+                    : '.'}
+              </p>
+            </div>
 
             {schedule.kind === 'daily' || schedule.kind === 'interval' ? (
               <div className="form-field full">

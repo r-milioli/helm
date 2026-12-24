@@ -1,7 +1,7 @@
-import { app, BrowserWindow, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { ixClient } from './ixbrowser/client'
 import {
   configFromSettings,
@@ -73,21 +73,124 @@ process.env.VITE_PUBLIC = app.isPackaged
   : path.join(process.env.DIST, '../public')
 
 let win: BrowserWindow | null = null
+let splashWin: BrowserWindow | null = null
+let splashStartedAt = 0
 const VITE_DEV_SERVER_URL = process.env.VITE_DEV_SERVER_URL
+const SPLASH_MIN_MS = 1400
+const SPLASH_EXIT_MS = 180
 
-function resolveAppIcon() {
-  const candidates = [
-    path.join(process.cwd(), 'build', 'icon.png'),
-    path.join(process.cwd(), 'public', 'helm-icon-300.png'),
-    path.join(__dirname, '../build/icon.png'),
-    path.join(__dirname, '../public/helm-icon-300.png'),
-    path.join(app.getAppPath(), 'build', 'icon.png'),
-    path.join(app.getAppPath(), 'public', 'helm-icon-300.png'),
-  ]
-  return candidates.find((file) => fs.existsSync(file))
+function firstExisting(candidates: string[]) {
+  return candidates.find((file) => file && fs.existsSync(file))
 }
 
-async function createWindow() {
+function resolveAppIcon() {
+  const names = process.platform === 'win32' ? ['icon.ico', 'icon.png'] : ['icon.png', 'icon.ico']
+  const dirs = [
+    process.resourcesPath,
+    __dirname,
+    path.join(__dirname, '..', 'build'),
+    path.join(process.cwd(), 'build'),
+    path.join(app.getAppPath(), 'build'),
+    path.join(app.getAppPath(), 'dist-electron'),
+  ]
+  return firstExisting(dirs.flatMap((dir) => names.map((name) => path.join(dir, name))))
+}
+
+function resolveSplashHtml() {
+  return firstExisting([
+    path.join(__dirname, 'splash.html'),
+    path.join(process.cwd(), 'electron', 'splash.html'),
+    path.join(app.getAppPath(), 'electron', 'splash.html'),
+    path.join(app.getAppPath(), 'dist-electron', 'splash.html'),
+  ])
+}
+
+function resolveSplashLogo() {
+  return firstExisting([
+    path.join(__dirname, 'helm-logo.png'),
+    path.join(process.cwd(), 'src', 'assets', 'helm-logo.png'),
+    path.join(__dirname, '../src/assets/helm-logo.png'),
+    path.join(app.getAppPath(), 'src', 'assets', 'helm-logo.png'),
+    path.join(process.cwd(), 'public', 'helm-logo.png'),
+    path.join(process.env.DIST || '', 'helm-logo.png'),
+    resolveAppIcon() || '',
+  ])
+}
+
+function delay(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+async function createSplash() {
+  const splashHtml = resolveSplashHtml()
+  if (!splashHtml) return
+
+  const icon = resolveAppIcon()
+  const logo = resolveSplashLogo()
+  splashWin = new BrowserWindow({
+    width: 392,
+    height: 292,
+    resizable: false,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    frame: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    show: false,
+    center: true,
+    title: 'Helm',
+    backgroundColor: '#F5F7FB',
+    ...(icon ? { icon } : {}),
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  })
+  splashWin.setMenuBarVisibility(false)
+  splashWin.removeMenu()
+
+  await splashWin.loadFile(
+    splashHtml,
+    logo ? { query: { logo: pathToFileURL(logo).href } } : undefined,
+  )
+  if (!splashWin.isDestroyed()) {
+    splashWin.show()
+    splashStartedAt = Date.now()
+  }
+}
+
+async function closeSplash() {
+  if (!splashWin || splashWin.isDestroyed()) {
+    splashWin = null
+    return
+  }
+
+  const elapsed = Date.now() - splashStartedAt
+  if (splashStartedAt && elapsed < SPLASH_MIN_MS) {
+    await delay(SPLASH_MIN_MS - elapsed)
+  }
+
+  if (!splashWin || splashWin.isDestroyed()) {
+    splashWin = null
+    return
+  }
+
+  try {
+    await splashWin.webContents.executeJavaScript(
+      "document.documentElement.classList.add('leaving')",
+    )
+    await delay(SPLASH_EXIT_MS)
+  } catch {
+    // A janela pode ter sido fechada durante a saída.
+  }
+
+  if (splashWin && !splashWin.isDestroyed()) splashWin.close()
+  splashWin = null
+}
+
+async function createWindow(options?: { reveal?: boolean }) {
   const icon = resolveAppIcon()
   win = new BrowserWindow({
     width: 1440,
@@ -96,6 +199,8 @@ async function createWindow() {
     minHeight: 700,
     title: 'Helm',
     backgroundColor: '#F5F7FB',
+    autoHideMenuBar: true,
+    show: false,
     ...(icon ? { icon } : {}),
     webPreferences: {
       preload: (() => {
@@ -108,12 +213,27 @@ async function createWindow() {
       sandbox: false,
     },
   })
+  win.setMenuBarVisibility(false)
+
+  const ready = new Promise<void>((resolve) => {
+    win?.once('ready-to-show', () => resolve())
+  })
 
   if (VITE_DEV_SERVER_URL) {
     await win.loadURL(VITE_DEV_SERVER_URL)
     win.webContents.openDevTools({ mode: 'detach' })
   } else {
     await win.loadFile(path.join(process.env.DIST!, 'index.html'))
+  }
+
+  await ready
+
+  if (options?.reveal !== false) {
+    await closeSplash()
+    if (win && !win.isDestroyed()) {
+      win.show()
+      win.focus()
+    }
   }
 }
 
@@ -372,9 +492,12 @@ function registerIpc() {
 
 app.whenReady().then(async () => {
   try {
+    app.setName('Helm')
     if (process.platform === 'win32') {
       app.setAppUserModelId('com.helm.desktop')
     }
+    Menu.setApplicationMenu(null)
+    await createSplash()
     await initDatabase()
     const settings = getSettings()
     ixClient.setConfig({
@@ -388,6 +511,7 @@ app.whenReady().then(async () => {
     await createWindow()
   } catch (err) {
     console.error('Falha ao iniciar o Helm:', err)
+    await closeSplash()
     app.quit()
   }
 

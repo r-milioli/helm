@@ -13,3 +13,8 @@ export {
 } from './engine'
 export { listAllProfiles, listProfilesByTag } from './profiles'
 export type { IxProfileSummary } from './profiles'
+export {
+  computeFirstRunAt,
+  computeNextRunAfter,
+  validateSchedule,
+} from './schedule'

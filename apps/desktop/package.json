@@ -3,13 +3,17 @@
   "private": true,
   "version": "0.1.0",
   "description": "Helm — gestor desktop de perfis ixBrowser e clientes",
+  "author": "Helm",
   "main": "dist-electron/main.js",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node scripts/copy-desktop-assets.mjs",
     "preview": "vite preview",
-    "lint": "oxlint"
+    "lint": "oxlint",
+    "start": "electron .",
+    "pack": "npm run build && electron-builder --win --dir",
+    "dist": "npm run build && electron-builder --win --x64"
   },
   "dependencies": {
     "react": "^19.3.1",
@@ -19,12 +23,58 @@
   "build": {
     "appId": "com.helm.desktop",
     "productName": "Helm",
+    "copyright": "Helm",
     "directories": {
       "output": "release",
       "buildResources": "build"
     },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "build/icon.ico",
+        "to": "icon.ico"
+      },
+      {
+        "from": "build/icon.png",
+        "to": "icon.png"
+      }
+    ],
+    "asar": true,
     "win": {
-      "icon": "build/icon.png"
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Helm-${version}-${os}-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Helm-${version}-portable-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Helm",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "artifactName": "Helm-${version}-setup-${arch}.${ext}"
     }
   },
   "devDependencies": {
