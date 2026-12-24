@@ -1211,30 +1211,130 @@ export function addFriendConfirmScript(name: string): string {
   `)
 }
 
-/** Compartilha publicações do feed. */
-export function sharePostsScript(amount: number): string {
+/**
+ * Sorteia um post para compartilhar entre os que estão por perto.
+ *
+ * O script antigo percorria os posts na ordem do feed e compartilhava o
+ * primeiro, depois o segundo, em sequência. Aqui os botões próximos da
+ * leitura atual são embaralhados, e a ação escolhe um deles.
+ */
+export function shareTargetScript(skipped: string[]): string {
   return withHelpers(String.raw`
-    const limit = ${Math.max(1, Math.round(amount))};
-    let shared = 0;
-    for (const post of __fb.posts()) {
-      if (shared >= limit) break;
-      const btn = __fb.shareButton(post);
-      if (!btn) continue;
-      __fb.tap(btn);
-      await __fb.sleep(1000 + Math.floor(Math.random() * 700));
-      const now = __fb.labeled().find((el) =>
-        /compartilhar agora|share now|publicar agora/i.test(__fb.label(el)),
-      );
-      if (now && __fb.tap(now)) {
-        shared += 1;
-      } else {
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      }
-      await __fb.sleep(700 + Math.floor(Math.random() * 900));
+    const skipped = new Set(${JSON.stringify(skipped)}.map((s) => String(s).toLowerCase()));
+    const vh = window.innerHeight;
+
+    function subjectOf(label) {
+      const m = String(label || '').match(/(?:post de|post by|foto de|photo (?:of|by))\s+(.+?)(?:,\s*[\d.]|$)/i);
+      return (m ? m[1] : String(label || '')).trim();
     }
-    return shared;
+
+    function isShareButton(el) {
+      return /^(compartilhar o post|compartilhar|share)/i.test(__fb.label(el));
+    }
+
+    function shuffle(list) {
+      const copy = list.slice();
+      for (let i = copy.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = copy[i];
+        copy[i] = copy[j];
+        copy[j] = tmp;
+      }
+      return copy;
+    }
+
+    const buttons = __fb.labeled().filter(isShareButton);
+    const candidates = [];
+    for (const el of buttons) {
+      const label = __fb.label(el);
+      const subject = subjectOf(label);
+      if (!subject) continue;
+      if (skipped.has(subject.toLowerCase())) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      candidates.push({ el, label, subject, y: r.top });
+    }
+
+    const near = candidates.filter((c) => c.y > -vh * 0.5 && c.y < vh * 2.2);
+    const pool = shuffle(near);
+
+    if (pool.length === 0) {
+      return {
+        ok: false,
+        reason: candidates.length > 0 ? 'sem post por perto' : 'sem botão de compartilhar',
+        pending: candidates.length,
+        total: buttons.length,
+      };
+    }
+
+    for (const candidate of pool) {
+      try { candidate.el.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (err) {}
+      await __fb.sleep(350);
+      const r = candidate.el.getBoundingClientRect();
+      if (r.width <= 0 || r.bottom <= 0 || r.top >= vh) continue;
+      return {
+        ok: true,
+        label: candidate.label,
+        subject: candidate.subject,
+        x: Math.round(r.x + r.width / 2),
+        y: Math.round(r.y + r.height / 2),
+        pending: candidates.length,
+        total: buttons.length,
+      };
+    }
+
+    return { ok: false, reason: 'botão de compartilhar fora da tela', pending: candidates.length };
   `)
 }
+
+/** Botão "Compartilhar agora" do diálogo de compartilhamento. */
+export const SHARE_NOW_SCRIPT = withHelpers(String.raw`
+  const btn = __fb.labeled().find((el) =>
+    /^(compartilhar agora|share now|publicar agora)$/i.test(__fb.label(el)),
+  );
+  if (!btn) return { ok: false, reason: 'sem botão compartilhar agora' };
+  try { btn.scrollIntoView({ block: 'center' }); } catch (err) {}
+  await __fb.sleep(150);
+  const r = btn.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0) return { ok: false, reason: 'botão compartilhar agora invisível' };
+  return {
+    ok: true,
+    label: __fb.label(btn),
+    x: Math.round(r.x + r.width / 2),
+    y: Math.round(r.y + r.height / 2),
+  };
+`)
+
+/** Confere se o diálogo de compartilhamento fechou depois de publicar. */
+export const SHARE_CONFIRM_SCRIPT = withHelpers(String.raw`
+  const dialogs = Array.from(document.querySelectorAll('[role="dialog"]')).filter((d) => {
+    const text = ((d.getAttribute('aria-label') || '') + ' ' + (d.innerText || '')).toLowerCase();
+    return /compartilhar agora|share now|diga algo sobre isto|say something about this/.test(text);
+  });
+  const stillOpen = dialogs.some((d) => d.getBoundingClientRect().width > 180);
+  const body = String(document.body ? document.body.innerText : '').toLowerCase();
+  const toasted = /compartilhado|shared to|publicado no seu feed|posted to your feed/.test(body);
+  return { ok: !stillOpen, stillOpen, toasted };
+`)
+
+/** Fecha o diálogo de compartilhamento, se estiver aberto. */
+export const CLOSE_SHARE_SCRIPT = withHelpers(String.raw`
+  const dialog = Array.from(document.querySelectorAll('[role="dialog"]')).find((d) => {
+    const text = ((d.getAttribute('aria-label') || '') + ' ' + (d.innerText || '')).toLowerCase();
+    return /compartilhar agora|share now|diga algo sobre isto|say something about this/.test(text);
+  });
+  if (!dialog) return true;
+  const close = Array.from(dialog.querySelectorAll('[aria-label]')).find((el) =>
+    /^(fechar|close)$/i.test(__fb.label(el)),
+  );
+  if (close && __fb.tap(close)) {
+    await __fb.sleep(400);
+    return true;
+  }
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await __fb.sleep(300);
+  return true;
+`)
 
 /** Explora o Marketplace rolando por alguns segundos. */
 export function marketplaceScript(durationSeconds: number): string {
