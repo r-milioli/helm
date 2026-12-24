@@ -361,6 +361,7 @@ export interface PersonaProfile {
   relevant_groups: string
   life_events: string
   privacy_notes: string
+  image_prompt: string
 }
 
 export interface PersonaRow extends PersonaProfile {
@@ -443,6 +444,7 @@ export const EMPTY_PERSONA_PROFILE: PersonaProfile = {
   relevant_groups: '',
   life_events: '',
   privacy_notes: '',
+  image_prompt: '',
 }
 
 const DEFAULT_SETTINGS: SettingsMap = {

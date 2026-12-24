@@ -65,6 +65,7 @@ const SKIP_KEYS = new Set([
   'profile_photo',
   'cover_photo',
   'privacy_notes',
+  'image_prompt',
 ])
 
 const PERSONA_FIELD_LABELS: Record<string, string> = {
@@ -186,6 +187,72 @@ function ensureAspectRatio(text: string): string {
   return collapse(parts.join(', '))
 }
 
+const GAZE_POSITIVE =
+  'looking directly at the camera, direct eye contact with the lens, face turned toward the camera'
+
+const GAZE_NEGATIVE_PARTS = [
+  'looking away',
+  'averted gaze',
+  'eyes looking to the side',
+  'looking at the ground',
+  'looking off-camera',
+  'no eye contact',
+] as const
+
+/** Frases de olhar desviado que precisam ser removidas do prompt positivo. */
+const OFF_CAMERA_GAZE = [
+  /looking\s+(away|aside|off[- ]camera|to\s+the\s+(side|left|right)|at\s+the\s+(ground|floor|horizon|distance))/gi,
+  /gazing\s+(away|off|into\s+the\s+distance|at\s+the\s+(ground|horizon))/gi,
+  /eyes\s+(looking\s+)?(away|to\s+the\s+(side|left|right)|closed|downcast)/gi,
+  /(averted|downcast|sideways)\s+(gaze|glance)/gi,
+  /(looking|staring)\s+(into|toward)\s+the\s+distance/gi,
+  /to\s+the\s+(side|left|right)/gi,
+  /into\s+the\s+distance/gi,
+  /at\s+the\s+(ground|floor|horizon)/gi,
+]
+
+const DANGLING_TAIL = /[\s,]*(with|and|of|the|eyes|eye|gaze|glance|head|face)\s*$/i
+
+function hasCameraGaze(text: string): boolean {
+  return /looking (directly |straight )?(at|into) the (camera|lens)|eye contact/i.test(text)
+}
+
+/** Remove qualquer menção a olhar desviado do prompt positivo, sem deixar fragmentos. */
+function stripOffCameraGaze(text: string): string {
+  const segments = text
+    .split(',')
+    .map((segment) => {
+      let clean = segment
+      for (const pattern of OFF_CAMERA_GAZE) clean = clean.replace(pattern, ' ')
+      clean = collapse(clean).replace(/\s+,/g, ',').replace(/^[\s,]+|[\s,]+$/g, '')
+      // Remove conectores órfãos que sobraram no fim ("man with eyes" -> "man").
+      for (let i = 0; i < 4; i += 1) {
+        const next = clean.replace(DANGLING_TAIL, '').trim()
+        if (next === clean) break
+        clean = next
+      }
+      return clean.replace(/[\s,]+$/g, '').trim()
+    })
+    .filter((segment) => segment.length > 1)
+
+  return collapse(segments.join(', '))
+}
+
+/** Reforça contato visual frontal com a câmera e o 4:3 no prompt final. */
+function enforcePromptRules(prompt: string, negative: string): { prompt: string; negative: string } {
+  const original = collapse(ensureAspectRatio(prompt))
+  const cleaned = stripOffCameraGaze(original)
+  const base = cleaned.length >= 5 ? cleaned : original
+  const withGaze = hasCameraGaze(base) ? base : collapse(`${base}, ${GAZE_POSITIVE}`)
+
+  const cleanNegative = collapse(negative)
+  const lowerNegative = cleanNegative.toLowerCase()
+  const missing = GAZE_NEGATIVE_PARTS.filter((part) => !lowerNegative.includes(part))
+  const withNegative = collapse([cleanNegative, ...missing].filter(Boolean).join(', '))
+
+  return { prompt: withGaze, negative: withNegative }
+}
+
 export async function generatePersonaImagePrompt(
   client: LlmClient,
   input: GeneratePersonaImagePromptInput,
@@ -264,17 +331,18 @@ export async function generatePersonaImagePrompt(
     `3. Etnia e tom de pele: escolha um recorte verossímil a partir do nome, nacionalidade, cidade natal e cidade atual. Se os dados não deixarem claro, VARIE amplamente (branca, parda, negra, amarela/leste-asiática, indígena) e escolha um tom de pele específico — não repita as combinações já usadas.`,
     `3b. Referência de aparência sorteada para esta geração (adapte ao sexo ${genderLabel}, sem trocar o sexo): ${ethnicityHint}. Descreva pele, cabelo e traços de forma explícita no prompt.`,
     `4. Cenário: ${SCENARIO_BRIEF[scenario]}`,
+    '4b. DIREÇÃO DE OLHAR (obrigatório): a pessoa precisa estar OLHANDO DIRETAMENTE PARA A CÂMERA, com os olhos no eixo da lente, contato visual frontal com o observador. É proibido descrever olhar para o lado, olhos desviados, olhando para o chão, para o horizonte ou para objetos; isso deixa a foto artificial. Escreva isso explicitamente no prompt em inglês (ex.: "looking directly at the camera, direct eye contact with the lens").',
     '5. Fotorrealismo: foto de câmera real, full-frame, lente 50mm ou 85mm, f/2.8, luz natural ou de softbox, textura de pele real (poros, sardas, linhas de expressão), cabelo com fios visíveis, roupas com tecido realista; nada de aparência 3D, plástica ou de IA.',
     '6. Enquadramento: proporção 4:3 na horizontal (landscape), retrato de meio corpo ou busto, pessoa centralizada, fundo com profundidade de campo.',
     '7. Uma única pessoa na foto; sem texto, logotipo, marca d\'água, moldura, colagem ou múltiplos painéis.',
     '8. Roupa, acessórios e cenário coerentes com idade, profissão, hobbies, clima e localização da pessoa.',
-    '9. Expressão natural e espontânea, sem pose de banco de imagens exagerada.',
+    '9. Expressão natural e espontânea, com contato visual direto com a câmera; sem pose de banco de imagens exagerada e sem olhar perdido para o lado.',
     avoid.length
       ? `10. NÃO repita estas combinações já geradas (etnia / cenário): ${avoid.join(' | ')}`
       : '10. Capriche na variedade: esta é a primeira geração.',
     '',
     'FORMATO DE SAÍDA (JSON)',
-    '{"prompt": "prompt final em inglês", "negative_prompt": "o que evitar, em inglês", "resumo": "1-2 frases em português do Brasil descrevendo a foto", "etnia": "recorte étnico/tom de pele em português", "cenario": "cenário em português"}',
+    '{"prompt": "prompt final em inglês (inclua olhar direto para a câmera)", "negative_prompt": "o que evitar, em inglês", "resumo": "1-2 frases em português do Brasil descrevendo a foto", "etnia": "recorte étnico/tom de pele em português", "cenario": "cenário em português"}',
   ].join('\n')
 
   const chat = await client.chatCompletion({
@@ -295,7 +363,11 @@ export async function generatePersonaImagePrompt(
     return empty('Não foi possível interpretar o JSON retornado pela LLM.')
   }
 
-  const prompt = ensureAspectRatio(String(parsed.prompt ?? ''))
+  const enforced = enforcePromptRules(
+    String(parsed.prompt ?? ''),
+    String(parsed.negative_prompt ?? ''),
+  )
+  const prompt = enforced.prompt
   if (prompt.length < 40) {
     return empty('A LLM não retornou um prompt de imagem válido.')
   }
@@ -303,7 +375,7 @@ export async function generatePersonaImagePrompt(
   return {
     ok: true,
     prompt,
-    negativePrompt: collapse(String(parsed.negative_prompt ?? '')),
+    negativePrompt: enforced.negative,
     summary: collapse(String(parsed.resumo ?? '')),
     ethnicity: collapse(String(parsed.etnia ?? '')),
     scenario: collapse(String(parsed.cenario ?? '')) || PERSONA_IMAGE_SCENARIO_LABELS[scenario],

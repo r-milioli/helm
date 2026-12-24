@@ -91,6 +91,7 @@ export interface Persona {
   relevant_groups: string
   life_events: string
   privacy_notes: string
+  image_prompt: string
   created_at: string
   updated_at: string
 }

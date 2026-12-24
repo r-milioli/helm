@@ -99,6 +99,7 @@ const emptyForm: PersonaForm = {
   relevant_groups: '',
   life_events: '',
   privacy_notes: '',
+  image_prompt: '',
 }
 
 type FieldDef = {
@@ -308,6 +309,7 @@ function personaToForm(p: Persona): PersonaForm {
     relevant_groups: p.relevant_groups,
     life_events: p.life_events,
     privacy_notes: p.privacy_notes,
+    image_prompt: p.image_prompt ?? '',
   }
 }
 
@@ -367,12 +369,12 @@ export function PersonasPage() {
     setSeedGender(g.includes('mulher') || g.includes('femin') ? 'mulher' : g ? 'homem' : '')
     const age = ageFromBirthDate(p.birth_date)
     setSeedAge(age ? String(age) : '30')
-    resetImagePrompt()
+    resetImagePrompt(p.image_prompt ?? '')
     setOpen(true)
   }
 
-  function resetImagePrompt() {
-    setImagePrompt('')
+  function resetImagePrompt(savedPrompt = '') {
+    setImagePrompt(savedPrompt)
     setImageNegative('')
     setImageSummary('')
     setImageMeta('')
@@ -499,9 +501,41 @@ export function PersonasPage() {
     if (!imagePrompt) return
     try {
       await navigator.clipboard.writeText(imagePrompt)
-      toast('Prompt copiado', 'Cole no gerador de imagens de sua preferência.')
+      toast('Prompt copiado', 'Apenas o prompt positivo foi copiado.')
     } catch {
       toast('Não foi possível copiar', 'Selecione o texto e copie manualmente.', 'error')
+    }
+  }
+
+  async function copyImageNegativePrompt() {
+    if (!imageNegative) return
+    try {
+      await navigator.clipboard.writeText(imageNegative)
+      toast('Prompt negativo copiado', 'Cole no campo de negative prompt do gerador.')
+    } catch {
+      toast('Não foi possível copiar', 'Selecione o texto e copie manualmente.', 'error')
+    }
+  }
+
+  async function saveImagePrompt() {
+    if (!imagePrompt.trim()) return
+    const label = form.full_name.trim() || form.username.trim()
+    if (!label) {
+      toast(
+        'Salve a Perssona primeiro',
+        'Informe ao menos o nome ou o @ antes de gravar o prompt.',
+        'warning',
+      )
+      return
+    }
+    try {
+      const saved = await helm().db.upsertPersona({ ...form, image_prompt: imagePrompt })
+      if (saved?.id) setForm((prev) => ({ ...prev, id: saved.id, image_prompt: imagePrompt }))
+      else setForm((prev) => ({ ...prev, image_prompt: imagePrompt }))
+      toast('Prompt salvo', 'O prompt de imagem foi gravado na Perssona.')
+      await load()
+    } catch (err) {
+      toast('Erro ao salvar prompt', String(err), 'error')
     }
   }
 
@@ -511,7 +545,10 @@ export function PersonasPage() {
       toast('Campo recomendado', 'Informe ao menos o nome ou o @ da Perssona.', 'warning')
       return
     }
-    await helm().db.upsertPersona(form)
+    await helm().db.upsertPersona({
+      ...form,
+      image_prompt: imagePrompt.trim() || form.image_prompt,
+    })
     toast('Perssona salva', label)
     setOpen(false)
     await load()
@@ -778,8 +815,9 @@ export function PersonasPage() {
 
               <p className="field-hint">
                 Sexo: {effectiveGender || 'não informado'} · Idade:{' '}
-                {effectiveAge ?? 'não informada'} · Etnia e cenário variam a cada geração. O prompt
-                sai em inglês, pronto para colar no gerador de imagens.
+                {effectiveAge ?? 'não informada'} · Etnia e cenário variam a cada geração. A IA
+                sempre pede <strong>contato visual direto com a câmera</strong>, foto realista e
+                proporção 4:3. O prompt sai em inglês, pronto para colar no gerador de imagens.
               </p>
 
               <div className="form-field" style={{ marginTop: 12 }}>
@@ -799,6 +837,15 @@ export function PersonasPage() {
                 <div className="form-field" style={{ marginTop: 10 }}>
                   <label>Prompt negativo (opcional)</label>
                   <textarea className="textarea image-prompt-negative" readOnly value={imageNegative} />
+                  <div className="image-prompt-actions">
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => void copyImageNegativePrompt()}
+                    >
+                      Copiar prompt negativo
+                    </button>
+                  </div>
                 </div>
               ) : null}
 
@@ -810,6 +857,14 @@ export function PersonasPage() {
                   onClick={() => void copyImagePrompt()}
                 >
                   Copiar prompt
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={!imagePrompt || generatingImage}
+                  onClick={() => void saveImagePrompt()}
+                >
+                  Salvar prompt na Perssona
                 </button>
                 <button
                   type="button"
@@ -828,6 +883,7 @@ export function PersonasPage() {
                       setImageNegative('')
                       setImageSummary('')
                       setImageMeta('')
+                      setForm((prev) => ({ ...prev, image_prompt: '' }))
                     }}
                   >
                     Limpar
