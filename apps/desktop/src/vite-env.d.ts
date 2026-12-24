@@ -1,19 +1,17 @@
 /// <reference types="vite/client" />
 
-declare module '*.png' {
-  const src: string
-  export default src
-}
+import type {
+  HealthCheckResult,
+  WarmupCampaign,
+  WarmupEngineState,
+  WarmupProfile,
+  WarmupResult,
+  WarmupRun,
+} from './lib/types'
 
 interface HelmApi {
   api: {
-    healthCheck: () => Promise<{
-      ok: boolean
-      url: string
-      basePath: string
-      message: string
-      latencyMs: number
-    }>
+    healthCheck: () => Promise<HealthCheckResult>
     rawRequest: (method: string, body?: Record<string, unknown>) => Promise<{
       error: { code: number; message: string }
       data: unknown
@@ -137,6 +135,28 @@ interface HelmApi {
       fields: Record<string, string>
       message: string
     }>
+  }
+  warmup: {
+    listProfiles: () => Promise<WarmupProfile[]>
+    listProfilesByTag: (tagId: string, tagName?: string) => Promise<WarmupProfile[]>
+    getState: () => Promise<WarmupEngineState>
+    listCampaigns: () => Promise<WarmupCampaign[]>
+    listRuns: (campaignId?: string) => Promise<WarmupRun[]>
+    listResults: (campaignId?: string, limit?: number) => Promise<WarmupResult[]>
+    createCampaign: (input: Record<string, unknown>) => Promise<{
+      ok: boolean
+      message: string
+      campaign?: WarmupCampaign
+    }>
+    start: (campaignId: string) => Promise<{ ok: boolean; message: string }>
+    pause: (campaignId: string) => Promise<{ ok: boolean; message: string }>
+    resume: (campaignId: string) => Promise<{ ok: boolean; message: string }>
+    cancel: (campaignId: string) => Promise<{ ok: boolean; message: string }>
+    delete: (campaignId: string) => Promise<{ ok: boolean; message: string }>
+    updateCampaign: (id: string, patch: Record<string, unknown>) => Promise<WarmupCampaign | null>
+    getComments: () => Promise<string[]>
+    setComments: (comments: string[]) => Promise<string[]>
+    isBusy: () => Promise<boolean>
   }
 }
 

@@ -47,6 +47,28 @@ const helm = {
       avoid?: Array<{ full_name?: string; username?: string; email?: string }>
     }) => ipcRenderer.invoke('llm:generatePersona', input),
   },
+  warmup: {
+    listProfiles: () => ipcRenderer.invoke('warmup:listProfiles'),
+    listProfilesByTag: (tagId: string, tagName?: string) =>
+      ipcRenderer.invoke('warmup:listProfilesByTag', tagId, tagName ?? ''),
+    getState: () => ipcRenderer.invoke('warmup:getState'),
+    listCampaigns: () => ipcRenderer.invoke('warmup:listCampaigns'),
+    listRuns: (campaignId?: string) => ipcRenderer.invoke('warmup:listRuns', campaignId),
+    listResults: (campaignId?: string, limit?: number) =>
+      ipcRenderer.invoke('warmup:listResults', campaignId, limit ?? 200),
+    createCampaign: (input: Record<string, unknown>) =>
+      ipcRenderer.invoke('warmup:createCampaign', input),
+    start: (campaignId: string) => ipcRenderer.invoke('warmup:start', campaignId),
+    pause: (campaignId: string) => ipcRenderer.invoke('warmup:pause', campaignId),
+    resume: (campaignId: string) => ipcRenderer.invoke('warmup:resume', campaignId),
+    cancel: (campaignId: string) => ipcRenderer.invoke('warmup:cancel', campaignId),
+    delete: (campaignId: string) => ipcRenderer.invoke('warmup:delete', campaignId),
+    updateCampaign: (id: string, patch: Record<string, unknown>) =>
+      ipcRenderer.invoke('warmup:updateCampaign', id, patch),
+    getComments: () => ipcRenderer.invoke('warmup:getComments'),
+    setComments: (comments: string[]) => ipcRenderer.invoke('warmup:setComments', comments),
+    isBusy: () => ipcRenderer.invoke('warmup:isBusy'),
+  },
 }
 
 contextBridge.exposeInMainWorld('helm', helm)

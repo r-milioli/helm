@@ -128,3 +128,94 @@ export interface LlmModel {
   ownedBy?: string
   contextLength?: number
 }
+
+/* ---------------------- aquecimento de perfis ---------------------- */
+
+export interface WarmupActionDef {
+  key: string
+  label: string
+  description: string
+  kind: 'count' | 'duration'
+  unit: string
+  defaultEnabled: boolean
+  defaultMin: number
+  defaultMax: number
+}
+
+export interface WarmupActionConfig {
+  enabled: boolean
+  min: number
+  max: number
+}
+
+export type WarmupActionsMap = Record<string, WarmupActionConfig>
+
+export interface WarmupProfile {
+  profile_id: string
+  profile_name: string
+}
+
+export interface WarmupCampaign {
+  id: string
+  name: string
+  target_type: 'tag' | 'profile'
+  target_tag_id: string
+  target_tag_name: string
+  target_profile_id: string
+  target_profile_name: string
+  actions: WarmupActionsMap
+  schedule_kind: 'immediate' | 'once' | 'daily' | 'interval'
+  scheduled_at: string
+  weekdays: number[]
+  interval_minutes: number
+  end_date: string
+  status: 'agendada' | 'em_execucao' | 'pausada' | 'concluida' | 'cancelada'
+  next_run_at: string
+  last_run_at: string
+  interrupted_profile_id: string
+  progress_total: number
+  progress_done: number
+  created_at: string
+  updated_at: string
+}
+
+export interface WarmupRun {
+  id: string
+  campaign_id: string
+  campaign_name: string
+  status: 'em_execucao' | 'concluida' | 'pausada' | 'cancelada' | 'falha'
+  started_at: string
+  finished_at: string
+  current_profile_id: string
+  current_profile_name: string
+  total: number
+  done: number
+}
+
+export interface WarmupResult {
+  id: string
+  campaign_id: string
+  campaign_name: string
+  run_id: string
+  profile_id: string
+  profile_name: string
+  status: 'sucesso' | 'falha' | 'interrompido'
+  actions_done: string[]
+  failures: string[]
+  started_at: string
+  finished_at: string
+  duration_ms: number
+}
+
+export interface WarmupEngineState {
+  busy: boolean
+  lastError: string
+  run: WarmupRun | null
+  campaign: WarmupCampaign | null
+  results: WarmupResult[]
+}
+
+export const WEEKDAY_LABELS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
+
+/** Ordem de exibição: segunda a domingo. */
+export const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0]

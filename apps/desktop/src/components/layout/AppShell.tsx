@@ -9,6 +9,8 @@ const workspaceLinks = [
   { to: '/perssonas', label: 'Perssonas' },
   { to: '/contas', label: 'Contas' },
   { to: '/perfis', label: 'Perfis' },
+  { to: '/aquecer', label: 'Aquecer perfis' },
+  { to: '/agendamentos', label: 'Agendamentos' },
   { to: '/grupos-tags', label: 'Grupos e tags' },
   { to: '/proxies', label: 'Proxies' },
 ]
@@ -24,6 +26,8 @@ const titles: Record<string, string> = {
   '/perssonas': 'Perssonas',
   '/contas': 'Contas',
   '/perfis': 'Perfis',
+  '/aquecer': 'Aquecer perfis',
+  '/agendamentos': 'Agendamentos',
   '/grupos-tags': 'Grupos e tags',
   '/proxies': 'Proxies',
   '/avancado': 'Avançado',

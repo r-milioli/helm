@@ -19,16 +19,35 @@ import {
   deletePersona,
   enqueueJob,
   getSettings,
+  getWarmupComments,
   initDatabase,
   listAccounts,
   listClients,
   listJobs,
   listPersonas,
+  listWarmupCampaigns,
+  listWarmupResults,
+  listWarmupRuns,
   setSettings,
+  setWarmupComments,
+  updateWarmupCampaign,
   upsertAccount,
   upsertClient,
   upsertPersona,
 } from './db/index'
+import {
+  cancelCampaign,
+  createCampaignAndRun,
+  deleteCampaign,
+  getWarmupEngineState,
+  listAllProfiles,
+  listProfilesByTag,
+  pauseCampaign,
+  resumeCampaign,
+  startCampaignNow,
+  startWarmupScheduler,
+  stopWarmupScheduler,
+} from './warmup/index'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -146,6 +165,31 @@ function registerIpc() {
     await shell.openExternal(url)
     return true
   })
+
+  /* ----------------------- aquecimento de perfis ----------------------- */
+
+  ipcMain.handle('warmup:listProfiles', async () => listAllProfiles())
+  ipcMain.handle('warmup:listProfilesByTag', async (_e, tagId: string, tagName?: string) =>
+    listProfilesByTag(tagId, tagName ?? ''),
+  )
+  ipcMain.handle('warmup:getState', async () => getWarmupEngineState())
+  ipcMain.handle('warmup:listCampaigns', async () => listWarmupCampaigns())
+  ipcMain.handle('warmup:listRuns', async (_e, campaignId?: string) => listWarmupRuns(campaignId))
+  ipcMain.handle('warmup:listResults', async (_e, campaignId?: string, limit?: number) =>
+    listWarmupResults(campaignId, limit ?? 200),
+  )
+  ipcMain.handle('warmup:createCampaign', async (_e, input) => createCampaignAndRun(input))
+  ipcMain.handle('warmup:start', async (_e, campaignId: string) => startCampaignNow(campaignId))
+  ipcMain.handle('warmup:pause', async (_e, campaignId: string) => pauseCampaign(campaignId))
+  ipcMain.handle('warmup:resume', async (_e, campaignId: string) => resumeCampaign(campaignId))
+  ipcMain.handle('warmup:cancel', async (_e, campaignId: string) => cancelCampaign(campaignId))
+  ipcMain.handle('warmup:delete', async (_e, campaignId: string) => deleteCampaign(campaignId))
+  ipcMain.handle('warmup:updateCampaign', async (_e, id: string, patch) =>
+    updateWarmupCampaign(id, patch ?? {}),
+  )
+  ipcMain.handle('warmup:getComments', async () => getWarmupComments())
+  ipcMain.handle('warmup:setComments', async (_e, comments: string[]) => setWarmupComments(comments))
+  ipcMain.handle('warmup:isBusy', async () => getWarmupEngineState().busy)
 
   ipcMain.handle('llm:getStatus', async () => {
     llmClient.loadFromSettings(getSettings())
@@ -278,6 +322,7 @@ app.whenReady().then(async () => {
     })
     llmClient.loadFromSettings(settings)
     registerIpc()
+    startWarmupScheduler()
     await createWindow()
   } catch (err) {
     console.error('Falha ao iniciar o Helm:', err)
@@ -291,4 +336,8 @@ app.whenReady().then(async () => {
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
+})
+
+app.on('before-quit', () => {
+  stopWarmupScheduler()
 })

@@ -920,6 +920,211 @@ tbody tr:hover {
   gap: 16px;
 }
 
+/* ------------------------- aquecimento de perfis ------------------------- */
+
+.warmup-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  margin-bottom: 16px;
+}
+
+.warmup-tab {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: 700 12px Manrope, sans-serif;
+  padding: 8px 16px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: 0.18s;
+}
+
+.warmup-tab:hover:not(.active) {
+  color: var(--text);
+  background: var(--surface-3);
+}
+
+.warmup-tab.active {
+  background: var(--blue);
+  color: #fff;
+}
+
+.warmup-target {
+  max-width: 520px;
+}
+
+.warmup-progress {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.warmup-progress-bar {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--blue), var(--cyan));
+  transition: width 0.4s ease;
+}
+
+.action-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.action-card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+  background: var(--surface-2);
+  display: grid;
+  gap: 12px;
+  transition: 0.18s;
+}
+
+.action-card.on {
+  background: var(--surface);
+  border-color: color-mix(in srgb, var(--blue) 30%, var(--line));
+}
+
+.action-card.off {
+  opacity: 0.72;
+}
+
+.action-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.action-card-head h3 {
+  font: 700 13px Manrope, sans-serif;
+  margin: 0 0 2px;
+}
+
+.action-card-head p {
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.toggle {
+  position: relative;
+  width: 40px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  border: 1px solid var(--line);
+  flex: none;
+  cursor: pointer;
+  transition: 0.18s;
+}
+
+.toggle.on {
+  background: var(--blue);
+  border-color: var(--blue);
+}
+
+.toggle-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.3);
+  transition: 0.18s;
+}
+
+.toggle.on .toggle-knob {
+  left: 20px;
+}
+
+.action-card-range {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.action-range-label {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.range-inputs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.range-field {
+  width: 62px;
+  padding: 6px 8px;
+  text-align: center;
+  font-size: 11px;
+}
+
+.range-sep,
+.range-unit {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.weekday-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.weekday-chip {
+  min-width: 46px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: 0.18s;
+}
+
+.weekday-chip:hover {
+  color: var(--text);
+  background: var(--surface-3);
+}
+
+.weekday-chip.active {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #fff;
+}
+
+.warmup-cell-actions,
+.warmup-cell-failures {
+  white-space: normal;
+  min-width: 220px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.warmup-cell-failures {
+  color: var(--red);
+}
+
 @media (max-width: 1100px) {
   .stats {
     grid-template-columns: repeat(2, 1fr);

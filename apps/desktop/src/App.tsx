@@ -9,7 +9,9 @@ import { OverviewPage } from './pages/OverviewPage'
 import { PersonasPage } from './pages/PersonasPage'
 import { ProfilesPage } from './pages/ProfilesPage'
 import { ProxiesPage } from './pages/ProxiesPage'
+import { SchedulesPage } from './pages/SchedulesPage'
 import { SettingsPage } from './pages/SettingsPage'
+import { WarmupPage } from './pages/WarmupPage'
 
 export default function App() {
   return (
@@ -22,6 +24,8 @@ export default function App() {
             <Route path="perssonas" element={<PersonasPage />} />
             <Route path="contas" element={<AccountsPage />} />
             <Route path="perfis" element={<ProfilesPage />} />
+            <Route path="aquecer" element={<WarmupPage />} />
+            <Route path="agendamentos" element={<SchedulesPage />} />
             <Route path="grupos-tags" element={<GroupsTagsPage />} />
             <Route path="proxies" element={<ProxiesPage />} />
             <Route path="avancado" element={<AdvancedPage />} />

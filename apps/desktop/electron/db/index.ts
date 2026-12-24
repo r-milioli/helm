@@ -55,6 +55,251 @@ export interface JobRow {
   updated_at: string
 }
 
+/* ------------------------------------------------------------------ */
+/* Aquecimento de perfis                                               */
+/* ------------------------------------------------------------------ */
+
+export type WarmupActionKind = 'count' | 'duration'
+
+export interface WarmupActionDef {
+  key: string
+  label: string
+  description: string
+  kind: WarmupActionKind
+  unit: string
+  defaultEnabled: boolean
+  defaultMin: number
+  defaultMax: number
+}
+
+export interface WarmupActionConfig {
+  enabled: boolean
+  min: number
+  max: number
+}
+
+export type WarmupActionsMap = Record<string, WarmupActionConfig>
+
+export type WarmupTargetType = 'tag' | 'profile'
+
+export type WarmupScheduleKind = 'immediate' | 'once' | 'daily' | 'interval'
+
+export type WarmupCampaignStatus =
+  | 'agendada'
+  | 'em_execucao'
+  | 'pausada'
+  | 'concluida'
+  | 'cancelada'
+
+export interface WarmupCampaignRow {
+  id: string
+  name: string
+  target_type: WarmupTargetType
+  target_tag_id: string
+  target_tag_name: string
+  target_profile_id: string
+  target_profile_name: string
+  actions: WarmupActionsMap
+  schedule_kind: WarmupScheduleKind
+  /** ISO do primeiro disparo (once/daily). */
+  scheduled_at: string
+  /** 0 = domingo ... 6 = sábado. Vazio = todos os dias. */
+  weekdays: number[]
+  interval_minutes: number
+  /** ISO de término opcional. */
+  end_date: string
+  status: WarmupCampaignStatus
+  next_run_at: string
+  last_run_at: string
+  /** Perfil interrompido por pausa, devolvido à fila ao retomar. */
+  interrupted_profile_id: string
+  progress_total: number
+  progress_done: number
+  created_at: string
+  updated_at: string
+}
+
+export type WarmupRunStatus =
+  | 'em_execucao'
+  | 'concluida'
+  | 'pausada'
+  | 'cancelada'
+  | 'falha'
+
+export interface WarmupRunRow {
+  id: string
+  campaign_id: string
+  campaign_name: string
+  status: WarmupRunStatus
+  started_at: string
+  finished_at: string
+  current_profile_id: string
+  current_profile_name: string
+  total: number
+  done: number
+}
+
+export type WarmupResultStatus = 'sucesso' | 'falha' | 'interrompido'
+
+export interface WarmupResultRow {
+  id: string
+  campaign_id: string
+  campaign_name: string
+  run_id: string
+  profile_id: string
+  profile_name: string
+  status: WarmupResultStatus
+  actions_done: string[]
+  failures: string[]
+  started_at: string
+  finished_at: string
+  duration_ms: number
+}
+
+export const DEFAULT_WARMUP_COMMENTS: string[] = [
+  'Muito bom!',
+  'Que legal, parabéns!',
+  'Top demais',
+  'Adorei isso',
+  'Show de bola',
+  'Boa!',
+  'Excelente conteúdo',
+  'Gostei bastante',
+  'Que demais',
+  'Sensacional',
+  'Muito interessante',
+  'Concordo totalmente',
+  'Boa dica',
+  'Parabéns pelo post',
+  'Muito bacana',
+]
+
+/** Catálogo das ações de aquecimento, na ordem em que aparecem na tela. */
+export const WARMUP_ACTION_DEFS: WarmupActionDef[] = [
+  {
+    key: 'scroll',
+    label: 'Scroll no feed',
+    description: 'Rolar o feed simulando leitura.',
+    kind: 'duration',
+    unit: 'seg',
+    defaultEnabled: true,
+    defaultMin: 20,
+    defaultMax: 40,
+  },
+  {
+    key: 'like',
+    label: 'Curtir posts',
+    description: 'Curtir posts no feed.',
+    kind: 'count',
+    unit: '',
+    defaultEnabled: true,
+    defaultMin: 3,
+    defaultMax: 15,
+  },
+  {
+    key: 'react',
+    label: 'Reagir a posts',
+    description: 'Usar reações variadas.',
+    kind: 'count',
+    unit: '',
+    defaultEnabled: true,
+    defaultMin: 1,
+    defaultMax: 2,
+  },
+  {
+    key: 'stories',
+    label: 'Assistir stories',
+    description: 'Visualizar stories de amigos.',
+    kind: 'count',
+    unit: '',
+    defaultEnabled: true,
+    defaultMin: 3,
+    defaultMax: 8,
+  },
+  {
+    key: 'visit',
+    label: 'Visitar perfis',
+    description: 'Acessar perfis de amigos.',
+    kind: 'count',
+    unit: '',
+    defaultEnabled: true,
+    defaultMin: 1,
+    defaultMax: 3,
+  },
+  {
+    key: 'accept_friends',
+    label: 'Aceitar amizades',
+    description: 'Aceita todas as solicitações pendentes.',
+    kind: 'count',
+    unit: '',
+    defaultEnabled: true,
+    defaultMin: 1,
+    defaultMax: 20,
+  },
+  {
+    key: 'follow_pages',
+    label: 'Seguir páginas',
+    description: 'Seguir páginas sugeridas.',
+    kind: 'count',
+    unit: '',
+    defaultEnabled: true,
+    defaultMin: 1,
+    defaultMax: 2,
+  },
+  {
+    key: 'marketplace',
+    label: 'Marketplace',
+    description: 'Explorar itens à venda.',
+    kind: 'duration',
+    unit: 'seg',
+    defaultEnabled: false,
+    defaultMin: 30,
+    defaultMax: 60,
+  },
+  {
+    key: 'comment',
+    label: 'Comentar',
+    description: 'Deixar comentários em posts.',
+    kind: 'count',
+    unit: '',
+    defaultEnabled: false,
+    defaultMin: 1,
+    defaultMax: 3,
+  },
+  {
+    key: 'add_friends',
+    label: 'Adicionar amigos',
+    description: 'Enviar solicitações de amizade.',
+    kind: 'count',
+    unit: '',
+    defaultEnabled: true,
+    defaultMin: 1,
+    defaultMax: 20,
+  },
+  {
+    key: 'share',
+    label: 'Compartilhar',
+    description: 'Compartilhar publicações no feed.',
+    kind: 'count',
+    unit: '',
+    defaultEnabled: false,
+    defaultMin: 1,
+    defaultMax: 2,
+  },
+]
+
+export function defaultWarmupActions(): WarmupActionsMap {
+  const map: WarmupActionsMap = {}
+  for (const def of WARMUP_ACTION_DEFS) {
+    map[def.key] = {
+      enabled: def.defaultEnabled,
+      min: def.defaultMin,
+      max: def.defaultMax,
+    }
+  }
+  return map
+}
+
 /** Dados opcionais de um Perssona (checklist de perfil pessoal). */
 export interface PersonaProfile {
   full_name: string
@@ -132,6 +377,10 @@ interface DbShape {
   accounts: AccountRow[]
   personas: PersonaRow[]
   job_queue: JobRow[]
+  warmup_campaigns: WarmupCampaignRow[]
+  warmup_runs: WarmupRunRow[]
+  warmup_results: WarmupResultRow[]
+  warmup_comments: string[]
 }
 
 export const EMPTY_PERSONA_PROFILE: PersonaProfile = {
@@ -219,6 +468,10 @@ let state: DbShape = {
   accounts: [],
   personas: [],
   job_queue: [],
+  warmup_campaigns: [],
+  warmup_runs: [],
+  warmup_results: [],
+  warmup_comments: [...DEFAULT_WARMUP_COMMENTS],
 }
 
 function nowIso() {
@@ -294,6 +547,13 @@ export async function initDatabase() {
         accounts: (parsed.accounts || []).map((a) => normalizeAccount(a)),
         personas: parsed.personas || [],
         job_queue: parsed.job_queue || [],
+        warmup_campaigns: parsed.warmup_campaigns || [],
+        warmup_runs: parsed.warmup_runs || [],
+        warmup_results: parsed.warmup_results || [],
+        warmup_comments:
+          Array.isArray(parsed.warmup_comments) && parsed.warmup_comments.length > 0
+            ? parsed.warmup_comments
+            : [...DEFAULT_WARMUP_COMMENTS],
       }
     } catch {
       state = {
@@ -302,6 +562,10 @@ export async function initDatabase() {
         accounts: [],
         personas: [],
         job_queue: [],
+        warmup_campaigns: [],
+        warmup_runs: [],
+        warmup_results: [],
+        warmup_comments: [...DEFAULT_WARMUP_COMMENTS],
       }
       persist()
     }
@@ -482,4 +746,209 @@ export function updateJob(id: string, patch: Partial<Pick<JobRow, 'status' | 're
   current.updated_at = nowIso()
   persist()
   return { ...current }
+}
+
+/* ------------------------------------------------------------------ */
+/* Aquecimento de perfis: persistência                                 */
+/* ------------------------------------------------------------------ */
+
+export function normalizeWarmupActions(input?: Partial<WarmupActionsMap> | null): WarmupActionsMap {
+  const base = defaultWarmupActions()
+  if (!input) return base
+  const next: WarmupActionsMap = { ...base }
+  for (const def of WARMUP_ACTION_DEFS) {
+    const raw = (input as WarmupActionsMap)[def.key]
+    if (!raw) continue
+    const min = Math.max(0, Math.floor(Number(raw.min)))
+    const max = Math.max(0, Math.floor(Number(raw.max)))
+    next[def.key] = {
+      enabled: Boolean(raw.enabled),
+      min: Number.isFinite(min) ? min : def.defaultMin,
+      max: Number.isFinite(max) ? Math.max(max, Number.isFinite(min) ? min : 0) : def.defaultMax,
+    }
+  }
+  return next
+}
+
+function normalizeWeekdays(input?: number[] | null): number[] {
+  if (!Array.isArray(input)) return []
+  const unique = new Set<number>()
+  for (const value of input) {
+    const day = Math.floor(Number(value))
+    if (day >= 0 && day <= 6) unique.add(day)
+  }
+  return [...unique].sort((a, b) => a - b)
+}
+
+function normalizeCampaign(row: Partial<WarmupCampaignRow> & { id: string }): WarmupCampaignRow {
+  const ts = nowIso()
+  const kind = (row.schedule_kind as WarmupScheduleKind) ?? 'immediate'
+  return {
+    id: row.id,
+    name: row.name ?? 'Aquecimento',
+    target_type: (row.target_type as WarmupTargetType) ?? 'tag',
+    target_tag_id: row.target_tag_id ?? '',
+    target_tag_name: row.target_tag_name ?? '',
+    target_profile_id: row.target_profile_id ?? '',
+    target_profile_name: row.target_profile_name ?? '',
+    actions: normalizeWarmupActions(row.actions),
+    schedule_kind: kind,
+    scheduled_at: row.scheduled_at ?? '',
+    weekdays: normalizeWeekdays(row.weekdays),
+    interval_minutes: Math.max(0, Math.floor(Number(row.interval_minutes) || 0)),
+    end_date: row.end_date ?? '',
+    status: (row.status as WarmupCampaignStatus) ?? 'agendada',
+    next_run_at: row.next_run_at ?? '',
+    last_run_at: row.last_run_at ?? '',
+    interrupted_profile_id: row.interrupted_profile_id ?? '',
+    progress_total: Math.max(0, Math.floor(Number(row.progress_total) || 0)),
+    progress_done: Math.max(0, Math.floor(Number(row.progress_done) || 0)),
+    created_at: row.created_at ?? ts,
+    updated_at: row.updated_at ?? ts,
+  }
+}
+
+export function listWarmupCampaigns(): WarmupCampaignRow[] {
+  return [...state.warmup_campaigns].sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+}
+
+export function getWarmupCampaign(id: string): WarmupCampaignRow | null {
+  return state.warmup_campaigns.find((c) => c.id === id) ?? null
+}
+
+export function upsertWarmupCampaign(
+  input: Partial<WarmupCampaignRow> & { id?: string },
+): WarmupCampaignRow {
+  const id = input.id || randomUUID()
+  const existing = getWarmupCampaign(id)
+  const ts = nowIso()
+  const row = normalizeCampaign({
+    ...existing,
+    ...input,
+    id,
+    created_at: existing?.created_at ?? ts,
+    updated_at: ts,
+  })
+  if (existing) {
+    state.warmup_campaigns = state.warmup_campaigns.map((c) => (c.id === id ? row : c))
+  } else {
+    state.warmup_campaigns.push(row)
+  }
+  persist()
+  return row
+}
+
+export function updateWarmupCampaign(
+  id: string,
+  patch: Partial<WarmupCampaignRow>,
+): WarmupCampaignRow | null {
+  const existing = getWarmupCampaign(id)
+  if (!existing) return null
+  const row = normalizeCampaign({
+    ...existing,
+    ...patch,
+    id,
+    created_at: existing.created_at,
+    updated_at: nowIso(),
+  })
+  state.warmup_campaigns = state.warmup_campaigns.map((c) => (c.id === id ? row : c))
+  persist()
+  return row
+}
+
+export function deleteWarmupCampaign(id: string) {
+  state.warmup_campaigns = state.warmup_campaigns.filter((c) => c.id !== id)
+  state.warmup_runs = state.warmup_runs.filter((r) => r.campaign_id !== id)
+  persist()
+}
+
+export function listWarmupRuns(campaignId?: string): WarmupRunRow[] {
+  const rows = campaignId
+    ? state.warmup_runs.filter((r) => r.campaign_id === campaignId)
+    : [...state.warmup_runs]
+  return rows.sort((a, b) => b.started_at.localeCompare(a.started_at))
+}
+
+export function getWarmupRun(id: string): WarmupRunRow | null {
+  return state.warmup_runs.find((r) => r.id === id) ?? null
+}
+
+export function createWarmupRun(
+  input: Partial<WarmupRunRow> & { campaign_id: string },
+): WarmupRunRow {
+  const ts = nowIso()
+  const row: WarmupRunRow = {
+    id: input.id || randomUUID(),
+    campaign_id: input.campaign_id,
+    campaign_name: input.campaign_name ?? '',
+    status: (input.status as WarmupRunStatus) ?? 'em_execucao',
+    started_at: input.started_at ?? ts,
+    finished_at: input.finished_at ?? '',
+    current_profile_id: input.current_profile_id ?? '',
+    current_profile_name: input.current_profile_name ?? '',
+    total: Math.max(0, Math.floor(Number(input.total) || 0)),
+    done: Math.max(0, Math.floor(Number(input.done) || 0)),
+  }
+  state.warmup_runs.unshift(row)
+  state.warmup_runs = state.warmup_runs.slice(0, 200)
+  persist()
+  return row
+}
+
+export function updateWarmupRun(id: string, patch: Partial<WarmupRunRow>): WarmupRunRow | null {
+  const current = getWarmupRun(id)
+  if (!current) return null
+  const next: WarmupRunRow = { ...current, ...patch, id: current.id }
+  state.warmup_runs = state.warmup_runs.map((r) => (r.id === id ? next : r))
+  persist()
+  return next
+}
+
+export function listWarmupResults(campaignId?: string, limit = 200): WarmupResultRow[] {
+  const rows = campaignId
+    ? state.warmup_results.filter((r) => r.campaign_id === campaignId)
+    : [...state.warmup_results]
+  return rows.sort((a, b) => b.finished_at.localeCompare(a.finished_at)).slice(0, limit)
+}
+
+export function addWarmupResult(
+  input: Omit<WarmupResultRow, 'id'> & { id?: string },
+): WarmupResultRow {
+  const row: WarmupResultRow = { ...input, id: input.id || randomUUID() }
+  state.warmup_results.unshift(row)
+  state.warmup_results = state.warmup_results.slice(0, 2000)
+  persist()
+  return row
+}
+
+export function clearWarmupResults(campaignId?: string) {
+  state.warmup_results = campaignId
+    ? state.warmup_results.filter((r) => r.campaign_id !== campaignId)
+    : []
+  persist()
+}
+
+export function getWarmupComments(): string[] {
+  return [...state.warmup_comments]
+}
+
+export function setWarmupComments(comments: string[]): string[] {
+  const cleaned = comments.map((c) => String(c).trim()).filter(Boolean)
+  state.warmup_comments = cleaned.length > 0 ? cleaned : [...DEFAULT_WARMUP_COMMENTS]
+  persist()
+  return getWarmupComments()
+}
+
+/**
+ * Soma um dia de aquecimento na conta vinculada ao perfil do ixBrowser.
+ * Retorna a conta atualizada, ou null quando não há vínculo.
+ */
+export function bumpWarmupForProfile(profileId: string): AccountRow | null {
+  const target = String(profileId || '').trim()
+  if (!target) return null
+  const account = state.accounts.find((a) => String(a.ix_profile_id || '').trim() === target)
+  if (!account) return null
+  const target_days = Math.max(1, account.warmup_target || DEFAULT_WARMUP_TARGET)
+  const next = clampWarmup((account.warmup_days || 0) + 1, target_days)
+  return upsertAccount({ ...account, warmup_days: next, warmup_target: target_days })
 }
