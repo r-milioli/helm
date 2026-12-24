@@ -34,6 +34,7 @@ import {
   listWarmupRuns,
   setSettings,
   setWarmupComments,
+  recomputeWarmupForAccount,
   updateWarmupCampaign,
   upsertAccount,
   upsertClient,
@@ -52,6 +53,17 @@ import {
   startWarmupScheduler,
   stopWarmupScheduler,
 } from './warmup/index'
+import {
+  applyLinkSuggestions,
+  closeProfileForAccount,
+  getAccountsDashboard,
+  linkAccountProfile,
+  listOpenedProfileIds,
+  listRichProfiles,
+  openProfileForAccount,
+  restoreCookiesForAccount,
+  syncCookiesForAccount,
+} from './ixbrowser/index'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -194,6 +206,44 @@ function registerIpc() {
   ipcMain.handle('warmup:getComments', async () => getWarmupComments())
   ipcMain.handle('warmup:setComments', async (_e, comments: string[]) => setWarmupComments(comments))
   ipcMain.handle('warmup:isBusy', async () => getWarmupEngineState().busy)
+
+  /* -------------------- contas × ixBrowser -------------------- */
+
+  ipcMain.handle('accounts:dashboard', async () => getAccountsDashboard())
+  ipcMain.handle('accounts:listIxProfiles', async () => listRichProfiles())
+  ipcMain.handle('accounts:listOpenedProfiles', async () => listOpenedProfileIds())
+  ipcMain.handle('accounts:openProfile', async (_e, accountId: string) =>
+    openProfileForAccount(accountId),
+  )
+  ipcMain.handle('accounts:closeProfile', async (_e, accountId: string) =>
+    closeProfileForAccount(accountId),
+  )
+  ipcMain.handle('accounts:syncCookies', async (_e, accountId: string) =>
+    syncCookiesForAccount(accountId),
+  )
+  ipcMain.handle('accounts:restoreCookies', async (_e, accountId: string) =>
+    restoreCookiesForAccount(accountId),
+  )
+  ipcMain.handle(
+    'accounts:linkProfile',
+    async (
+      _e,
+      accountId: string,
+      profileId: string,
+      options?: { allowDuplicate?: boolean; profileName?: string },
+    ) => linkAccountProfile(accountId, profileId, options ?? {}),
+  )
+  ipcMain.handle('accounts:suggestLinks', async () => {
+    const dashboard = await getAccountsDashboard()
+    return dashboard.suggestions
+  })
+  ipcMain.handle('accounts:applySuggestions', async (_e, suggestions) =>
+    applyLinkSuggestions(suggestions ?? []),
+  )
+  ipcMain.handle('accounts:recomputeWarmup', async (_e, accountId: string) => {
+    const updated = recomputeWarmupForAccount(accountId)
+    return updated
+  })
 
   ipcMain.handle('llm:getStatus', async () => {
     llmClient.loadFromSettings(getSettings())

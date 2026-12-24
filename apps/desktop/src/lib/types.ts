@@ -20,7 +20,11 @@ export interface Account {
   password: string
   warmup_days: number
   warmup_target: number
+  warmup_base_days: number
   cookies: string
+  cookies_updated_at: string
+  cookies_count: number
+  session_ok: boolean
   status: string
   ix_profile_id: string
   proxy_note: string
@@ -28,6 +32,63 @@ export interface Account {
   notes: string
   created_at: string
   updated_at: string
+}
+
+export interface IxProfileRich {
+  profile_id: string
+  name: string
+  group_name: string
+  tag_name: string
+  site_url: string
+  proxy_type: string
+  proxy_mode: number
+  real_ip: string
+  note: string
+  color: string
+  username: string
+  password: string
+  last_open_time: number
+  last_open_at: string
+  cache_path: string
+}
+
+export interface LinkSuggestion {
+  account_id: string
+  account_name: string
+  profile_id: string
+  profile_name: string
+  score: number
+  reason: string
+}
+
+export interface AccountWarmupSummary {
+  successDays: string[]
+  lastSuccessAt: string
+  lastResult: WarmupResult | null
+  successCount: number
+  failureCount: number
+  todayDone: boolean
+}
+
+export interface AccountOverview {
+  account: Account
+  profile: IxProfileRich | null
+  profileOpen: boolean
+  warmup: AccountWarmupSummary
+  progress: number
+  linkedDuplicate: Account | null
+  recentResults: WarmupResult[]
+  cookieCount: number
+}
+
+export interface AccountsDashboard {
+  ok: boolean
+  message: string
+  accounts: Account[]
+  profiles: IxProfileRich[]
+  openedIds: string[]
+  overviews: AccountOverview[]
+  suggestions: LinkSuggestion[]
 }
 
 export interface Persona {

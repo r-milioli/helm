@@ -76,6 +76,25 @@ const helm = {
     setComments: (comments: string[]) => ipcRenderer.invoke('warmup:setComments', comments),
     isBusy: () => ipcRenderer.invoke('warmup:isBusy'),
   },
+  accounts: {
+    dashboard: () => ipcRenderer.invoke('accounts:dashboard'),
+    listIxProfiles: () => ipcRenderer.invoke('accounts:listIxProfiles'),
+    listOpenedProfiles: () => ipcRenderer.invoke('accounts:listOpenedProfiles'),
+    openProfile: (accountId: string) => ipcRenderer.invoke('accounts:openProfile', accountId),
+    closeProfile: (accountId: string) => ipcRenderer.invoke('accounts:closeProfile', accountId),
+    syncCookies: (accountId: string) => ipcRenderer.invoke('accounts:syncCookies', accountId),
+    restoreCookies: (accountId: string) => ipcRenderer.invoke('accounts:restoreCookies', accountId),
+    linkProfile: (
+      accountId: string,
+      profileId: string,
+      options?: { allowDuplicate?: boolean; profileName?: string },
+    ) => ipcRenderer.invoke('accounts:linkProfile', accountId, profileId, options ?? {}),
+    suggestLinks: () => ipcRenderer.invoke('accounts:suggestLinks'),
+    applySuggestions: (suggestions: unknown[]) =>
+      ipcRenderer.invoke('accounts:applySuggestions', suggestions),
+    recomputeWarmup: (accountId: string) =>
+      ipcRenderer.invoke('accounts:recomputeWarmup', accountId),
+  },
 }
 
 contextBridge.exposeInMainWorld('helm', helm)

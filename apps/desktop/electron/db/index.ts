@@ -35,7 +35,11 @@ export interface AccountRow {
   password: string
   warmup_days: number
   warmup_target: number
+  warmup_base_days: number
   cookies: string
+  cookies_updated_at: string
+  cookies_count: number
+  session_ok: boolean
   status: AccountStatus
   ix_profile_id: string
   proxy_note: string
@@ -509,7 +513,11 @@ function normalizeAccount(row: Partial<AccountRow> & { id: string }): AccountRow
     password: row.password ?? '',
     warmup_days: clampWarmup(Number(row.warmup_days ?? 0), warmupTarget),
     warmup_target: warmupTarget,
+    warmup_base_days: Math.max(0, Math.floor(Number(row.warmup_base_days ?? 0))),
     cookies: row.cookies ?? '',
+    cookies_updated_at: row.cookies_updated_at ?? '',
+    cookies_count: Math.max(0, Math.floor(Number(row.cookies_count ?? 0))),
+    session_ok: Boolean(row.session_ok),
     status: (row.status as AccountStatus) ?? 'ativa',
     ix_profile_id: row.ix_profile_id ?? '',
     proxy_note: row.proxy_note ?? '',
@@ -662,7 +670,17 @@ export function upsertAccount(
     password: input.password ?? existing?.password ?? '',
     warmup_days: warmupDays,
     warmup_target: warmupTarget,
+    warmup_base_days:
+      input.warmup_base_days !== undefined
+        ? Math.max(0, Math.floor(Number(input.warmup_base_days) || 0))
+        : existing?.warmup_base_days ?? 0,
     cookies: input.cookies ?? existing?.cookies ?? '',
+    cookies_updated_at: input.cookies_updated_at ?? existing?.cookies_updated_at ?? '',
+    cookies_count:
+      input.cookies_count !== undefined
+        ? Math.max(0, Math.floor(Number(input.cookies_count) || 0))
+        : existing?.cookies_count ?? 0,
+    session_ok: input.session_ok !== undefined ? Boolean(input.session_ok) : existing?.session_ok ?? false,
     status: (input.status as AccountStatus) ?? existing?.status ?? 'ativa',
     ix_profile_id: input.ix_profile_id ?? existing?.ix_profile_id ?? '',
     proxy_note: input.proxy_note ?? existing?.proxy_note ?? '',
@@ -923,6 +941,19 @@ export function addWarmupResult(
   return row
 }
 
+/** Atualiza um resultado já gravado (usado para anexar o aviso de contabilização). */
+export function updateWarmupResult(
+  id: string,
+  patch: Partial<WarmupResultRow>,
+): WarmupResultRow | null {
+  const current = state.warmup_results.find((r) => r.id === id)
+  if (!current) return null
+  const next: WarmupResultRow = { ...current, ...patch, id: current.id }
+  state.warmup_results = state.warmup_results.map((r) => (r.id === id ? next : r))
+  persist()
+  return next
+}
+
 export function clearWarmupResults(campaignId?: string) {
   state.warmup_results = campaignId
     ? state.warmup_results.filter((r) => r.campaign_id !== campaignId)
@@ -942,15 +973,146 @@ export function setWarmupComments(comments: string[]): string[] {
 }
 
 /**
- * Soma um dia de aquecimento na conta vinculada ao perfil do ixBrowser.
- * Retorna a conta atualizada, ou null quando não há vínculo.
+ * Dias distintos (no fuso local) em que o perfil concluiu um aquecimento com sucesso.
+ * É a fonte de verdade da contabilização automática.
  */
-export function bumpWarmupForProfile(profileId: string): AccountRow | null {
+export function warmupSuccessDaysForProfile(profileId: string): string[] {
+  const target = String(profileId || '').trim()
+  if (!target) return []
+  const days = new Set<string>()
+  for (const row of state.warmup_results) {
+    if (row.status !== 'sucesso') continue
+    if (String(row.profile_id || '').trim() !== target) continue
+    const when = row.finished_at || row.started_at
+    if (!when) continue
+    const date = new Date(when)
+    if (Number.isNaN(date.getTime())) continue
+    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
+      date.getDate(),
+    ).padStart(2, '0')}`
+    days.add(key)
+  }
+  return [...days].sort()
+}
+
+function localDayKey(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
+    date.getDate(),
+  ).padStart(2, '0')}`
+}
+
+/**
+ * Recalcula `warmup_days` da conta a partir do histórico real de aquecimentos.
+ * `warmup_base_days` guarda dias aquecidos antes de usar o Helm (fora do histórico),
+ * então o total nunca regride quando o histórico é limpo.
+ */
+export function recomputeWarmupForAccount(accountId: string): AccountRow | null {
+  const account = getAccount(accountId)
+  if (!account) return null
+  const profileId = String(account.ix_profile_id || '').trim()
+  const target = Math.max(1, account.warmup_target || DEFAULT_WARMUP_TARGET)
+  const base = Math.max(0, Math.floor(Number(account.warmup_base_days) || 0))
+  const derived = profileId ? warmupSuccessDaysForProfile(profileId).length : 0
+  const next = clampWarmup(base + derived, target)
+  if (next === account.warmup_days && target === account.warmup_target) return account
+  return upsertAccount({ ...account, warmup_days: next, warmup_target: target })
+}
+
+/** Recalcula todas as contas vinculadas. Útil ao abrir a página e após cada execução. */
+export function recomputeAllWarmups(): AccountRow[] {
+  const updated: AccountRow[] = []
+  for (const account of [...state.accounts]) {
+    const row = recomputeWarmupForAccount(account.id)
+    if (row) updated.push(row)
+  }
+  return updated
+}
+
+/**
+ * Contabiliza o aquecimento concluído do perfil do ixBrowser.
+ * Retorna a conta atualizada e quantos dias foram creditados, ou null sem vínculo.
+ */
+export function bumpWarmupForProfile(profileId: string): {
+  account: AccountRow
+  daysBefore: number
+  daysAfter: number
+  credited: boolean
+} | null {
   const target = String(profileId || '').trim()
   if (!target) return null
   const account = state.accounts.find((a) => String(a.ix_profile_id || '').trim() === target)
   if (!account) return null
-  const target_days = Math.max(1, account.warmup_target || DEFAULT_WARMUP_TARGET)
-  const next = clampWarmup((account.warmup_days || 0) + 1, target_days)
-  return upsertAccount({ ...account, warmup_days: next, warmup_target: target_days })
+  const daysBefore = account.warmup_days || 0
+  const updated = recomputeWarmupForAccount(account.id)
+  if (!updated) return null
+  return {
+    account: updated,
+    daysBefore,
+    daysAfter: updated.warmup_days,
+    credited: updated.warmup_days > daysBefore,
+  }
+}
+
+/** Contas que apontam para o mesmo perfil ixBrowser (vínculo duplicado). */
+export function accountsSharingIxProfile(profileId: string, exceptAccountId = ''): AccountRow[] {
+  const target = String(profileId || '').trim()
+  if (!target) return []
+  return state.accounts.filter(
+    (a) => a.id !== exceptAccountId && String(a.ix_profile_id || '').trim() === target,
+  )
+}
+
+/** Última data (ISO) em que o perfil concluiu um aquecimento com sucesso. */
+export function lastWarmupSuccessForProfile(profileId: string): string {
+  const target = String(profileId || '').trim()
+  if (!target) return ''
+  let last = ''
+  for (const row of state.warmup_results) {
+    if (row.status !== 'sucesso') continue
+    if (String(row.profile_id || '').trim() !== target) continue
+    const when = row.finished_at || row.started_at
+    if (when > last) last = when
+  }
+  return last
+}
+
+/** Resumo de aquecimento por perfil, para a listagem de contas. */
+export interface AccountWarmupSummary {
+  successDays: string[]
+  lastSuccessAt: string
+  lastResult: WarmupResultRow | null
+  successCount: number
+  failureCount: number
+  todayDone: boolean
+}
+
+export function getAccountWarmupSummary(profileId: string): AccountWarmupSummary {
+  const target = String(profileId || '').trim()
+  const empty: AccountWarmupSummary = {
+    successDays: [],
+    lastSuccessAt: '',
+    lastResult: null,
+    successCount: 0,
+    failureCount: 0,
+    todayDone: false,
+  }
+  if (!target) return empty
+
+  const rows = state.warmup_results
+    .filter((r) => String(r.profile_id || '').trim() === target)
+    .sort((a, b) => (b.finished_at || '').localeCompare(a.finished_at || ''))
+
+  const successDays = warmupSuccessDaysForProfile(target)
+  const today = localDayKey(nowIso())
+
+  return {
+    successDays,
+    lastSuccessAt: lastWarmupSuccessForProfile(target),
+    lastResult: rows[0] ?? null,
+    successCount: rows.filter((r) => r.status === 'sucesso').length,
+    failureCount: rows.filter((r) => r.status === 'falha').length,
+    todayDone: successDays.includes(today),
+  }
 }

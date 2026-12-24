@@ -10,6 +10,7 @@
 
 import {
   addWarmupResult,
+  updateWarmupResult,
   bumpWarmupForProfile,
   createWarmupRun,
   defaultWarmupActions,
@@ -204,6 +205,9 @@ async function runProfile(
   }
 
   const finishedAt = new Date().toISOString()
+
+  // Grava o resultado primeiro: a contabilização usa o histórico,
+  // então o dia de hoje precisa já estar registrado.
   const result = addWarmupResult({
     campaign_id: campaign.id,
     campaign_name: campaign.name,
@@ -219,7 +223,25 @@ async function runProfile(
   })
 
   if (status === 'sucesso') {
-    bumpWarmupForProfile(profile.profile_id)
+    const credit = bumpWarmupForProfile(profile.profile_id)
+    let creditNote = ''
+    let creditFailed = ''
+    if (!credit) {
+      creditFailed =
+        'Aquecimento concluído, mas nenhuma conta está vinculada a este perfil do ixBrowser — o dia não foi contabilizado.'
+    } else if (credit.credited) {
+      creditNote = `Dia contabilizado: ${credit.account.username} agora está em ${credit.daysAfter}/${credit.account.warmup_target} dias de aquecimento.`
+    } else if (credit.account.warmup_days >= credit.account.warmup_target) {
+      creditNote = `Meta de aquecimento já atingida (${credit.account.warmup_days}/${credit.account.warmup_target}).`
+    } else {
+      creditNote = `Este perfil já contou o dia de hoje (${credit.account.warmup_days}/${credit.account.warmup_target}).`
+    }
+    if (creditNote || creditFailed) {
+      updateWarmupResult(result.id, {
+        actions_done: creditNote ? [...actionsDone, creditNote] : actionsDone,
+        failures: creditFailed ? [...failures, creditFailed] : failures,
+      })
+    }
   }
 
   return result

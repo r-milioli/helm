@@ -1,7 +1,11 @@
 /// <reference types="vite/client" />
 
 import type {
+  Account,
+  AccountsDashboard,
   HealthCheckResult,
+  IxProfileRich,
+  LinkSuggestion,
   WarmupCampaign,
   WarmupEngineState,
   WarmupProfile,
@@ -182,6 +186,36 @@ interface HelmApi {
     getComments: () => Promise<string[]>
     setComments: (comments: string[]) => Promise<string[]>
     isBusy: () => Promise<boolean>
+  }
+  accounts: {
+    dashboard: () => Promise<AccountsDashboard>
+    listIxProfiles: () => Promise<IxProfileRich[]>
+    listOpenedProfiles: () => Promise<string[]>
+    openProfile: (accountId: string) => Promise<{
+      ok: boolean
+      message: string
+      debuggingAddress: string
+      profileId: string
+    }>
+    closeProfile: (accountId: string) => Promise<{ ok: boolean; message: string }>
+    syncCookies: (accountId: string) => Promise<{
+      ok: boolean
+      message: string
+      count: number
+      loggedIn: boolean
+      domains: Array<{ domain: string; count: number }>
+    }>
+    restoreCookies: (accountId: string) => Promise<{ ok: boolean; message: string }>
+    linkProfile: (
+      accountId: string,
+      profileId: string,
+      options?: { allowDuplicate?: boolean; profileName?: string },
+    ) => Promise<{ ok: boolean; message: string; account: Account | null }>
+    suggestLinks: () => Promise<LinkSuggestion[]>
+    applySuggestions: (
+      suggestions: LinkSuggestion[],
+    ) => Promise<{ applied: number; skipped: number }>
+    recomputeWarmup: (accountId: string) => Promise<Account | null>
   }
 }
 
