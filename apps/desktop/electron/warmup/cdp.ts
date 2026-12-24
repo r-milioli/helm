@@ -222,6 +222,30 @@ export class CdpSession {
     await this.send('Input.dispatchMouseEvent', { ...base, type: 'mouseReleased' })
   }
 
+  /**
+   * Insere texto no elemento focado.
+   *
+   * A caixa de comentário do Facebook é um editor Lexical: atribuir
+   * `textContent` às vezes só aparece depois, e eventos sintéticos de tecla
+   * costumam ser ignorados. `Input.insertText` escreve como digitação real.
+   */
+  async insertText(text: string): Promise<void> {
+    await this.send('Input.insertText', { text })
+  }
+
+  /** Pressiona Enter no elemento focado, como envio de comentário. */
+  async pressEnter(): Promise<void> {
+    const key = {
+      key: 'Enter',
+      code: 'Enter',
+      windowsVirtualKeyCode: 13,
+      nativeVirtualKeyCode: 13,
+    }
+    await this.send('Input.dispatchKeyEvent', { ...key, type: 'rawKeyDown' })
+    await this.send('Input.dispatchKeyEvent', { ...key, type: 'char', text: '\r' })
+    await this.send('Input.dispatchKeyEvent', { ...key, type: 'keyUp' })
+  }
+
   close() {
     if (this.closed) return
     this.closed = true

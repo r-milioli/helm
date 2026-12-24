@@ -715,31 +715,240 @@ export function followPagesScript(amount: number): string {
   `)
 }
 
-/** Digita um comentário no primeiro post com caixa de texto. */
-export function commentScript(text: string): string {
+/**
+ * Localiza o próximo botão "Comentar no post de X".
+ *
+ * No feed a caixa de comentário não existe até clicar nesse botão. O clique
+ * abre o post (ou o visualizador de foto) e só então aparece "Comente…".
+ */
+export function commentTargetScript(skipped: string[]): string {
   return withHelpers(String.raw`
-    const boxes = Array.from(
-      document.querySelectorAll('div[role="textbox"][contenteditable="true"]'),
-    ).filter((el) => el.getBoundingClientRect().width > 0);
-    if (boxes.length === 0) return { ok: false, reason: 'sem caixa de comentário' };
+    const skipped = new Set(${JSON.stringify(skipped)}.map((s) => String(s).toLowerCase()));
+    const vh = window.innerHeight;
+    const vw = window.innerWidth;
 
-    const box = boxes[0];
-    box.focus();
-    box.textContent = ${JSON.stringify(text)};
-    box.dispatchEvent(new InputEvent('input', { bubbles: true, data: ${JSON.stringify(text)} }));
-    await __fb.sleep(200);
-    return { ok: true };
+    function subjectOf(label) {
+      const m = String(label || '').match(/(?:post de|post by|foto de|photo (?:of|by))\s+(.+?)(?:,\s*[\d.]|$)/i);
+      return (m ? m[1] : String(label || '')).trim();
+    }
+
+    function isCommentButton(el) {
+      return /^(comentar no post|comment on|deixe um coment[aá]rio|leave a comment)/i.test(__fb.label(el));
+    }
+
+    const buttons = __fb.labeled().filter(isCommentButton);
+    let chosen = null;
+
+    for (const el of buttons) {
+      const label = __fb.label(el);
+      const subject = subjectOf(label);
+      if (skipped.has(subject.toLowerCase())) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      if (r.bottom > 48 && r.top < vh - 48 && r.right > 0 && r.left < vw) {
+        chosen = { el, label, subject };
+        break;
+      }
+    }
+
+    if (!chosen) {
+      for (const el of buttons) {
+        const label = __fb.label(el);
+        const subject = subjectOf(label);
+        if (skipped.has(subject.toLowerCase())) continue;
+        chosen = { el, label, subject };
+        break;
+      }
+    }
+
+    if (!chosen) {
+      return { ok: false, reason: 'sem botão de comentar', total: buttons.length };
+    }
+
+    try { chosen.el.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (err) {}
+    await __fb.sleep(400);
+    const r = chosen.el.getBoundingClientRect();
+    if (r.width <= 0 || r.bottom <= 0 || r.top >= vh) {
+      return { ok: false, reason: 'botão de comentar fora da tela', label: chosen.label };
+    }
+
+    return {
+      ok: true,
+      label: chosen.label,
+      subject: chosen.subject,
+      x: Math.round(r.x + r.width / 2),
+      y: Math.round(r.y + r.height / 2),
+      total: buttons.length,
+    };
   `)
 }
 
-/** Envia o comentário digitado. */
-export const SUBMIT_COMMENT_SCRIPT = withHelpers(String.raw`
-  const box = document.activeElement;
-  if (!box) return false;
-  box.dispatchEvent(
-    new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }),
+/** Caixa "Comente…" aberta depois do clique em Comentar. */
+export const COMMENT_BOX_SCRIPT = withHelpers(String.raw`
+  const boxes = Array.from(
+    document.querySelectorAll('div[role="textbox"][contenteditable="true"]'),
+  ).filter((el) => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 40 || r.height <= 0) return false;
+    const hint = __fb.norm(
+      (el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('aria-placeholder') || ''),
+    ).toLowerCase();
+    return /comente|coment[aá]rio|comment|escreva|write a comment|leave a comment/.test(hint);
+  });
+
+  if (boxes.length === 0) return { ok: false, reason: 'sem caixa de comentário' };
+
+  const box = boxes[0];
+  try { box.scrollIntoView({ block: 'center' }); } catch (err) {}
+  await __fb.sleep(200);
+  const r = box.getBoundingClientRect();
+  return {
+    ok: true,
+    text: __fb.norm(box.innerText),
+    x: Math.round(r.x + Math.min(40, r.width / 2)),
+    y: Math.round(r.y + r.height / 2),
+  };
+`)
+
+/** Botão "Postar comentário", visível depois de digitar. */
+export const COMMENT_SUBMIT_SCRIPT = withHelpers(String.raw`
+  const btn = __fb.labeled().find((el) =>
+    /^(postar coment[aá]rio|publicar coment[aá]rio|enviar coment[aá]rio|post comment|comment)$/i.test(
+      __fb.label(el),
+    ),
   );
-  return true;
+  if (!btn) return { ok: false, reason: 'sem botão de postar' };
+  if (btn.getAttribute('aria-disabled') === 'true') {
+    return { ok: false, reason: 'botão de postar desativado' };
+  }
+  try { btn.scrollIntoView({ block: 'center' }); } catch (err) {}
+  await __fb.sleep(150);
+  const r = btn.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0) return { ok: false, reason: 'botão de postar invisível' };
+  return {
+    ok: true,
+    label: __fb.label(btn),
+    x: Math.round(r.x + r.width / 2),
+    y: Math.round(r.y + r.height / 2),
+  };
+`)
+
+/**
+ * Digita o comentário na caixa já aberta.
+ *
+ * Usado como reserva quando a digitação nativa não preencheu o editor.
+ */
+export function commentScript(text: string): string {
+  return withHelpers(String.raw`
+    const wanted = ${JSON.stringify(text)};
+    const box = Array.from(
+      document.querySelectorAll('div[role="textbox"][contenteditable="true"]'),
+    ).find((el) => {
+      const r = el.getBoundingClientRect();
+      if (r.width < 40 || r.height <= 0) return false;
+      const hint = __fb.norm(
+        (el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('aria-placeholder') || ''),
+      ).toLowerCase();
+      return /comente|coment[aá]rio|comment|escreva|write a comment|leave a comment/.test(hint);
+    });
+    if (!box) return { ok: false, reason: 'sem caixa de comentário' };
+
+    box.focus();
+    try { box.click(); } catch (err) {}
+
+    const current = __fb.norm(box.innerText);
+    if (!current.includes(wanted)) {
+      try {
+        document.execCommand('selectAll', false, null);
+        document.execCommand('insertText', false, wanted);
+      } catch (err) {
+        /* tenta o caminho seguinte */
+      }
+    }
+
+    if (!__fb.norm(box.innerText).includes(wanted)) {
+      box.textContent = wanted;
+      box.dispatchEvent(new InputEvent('input', { bubbles: true, data: wanted, inputType: 'insertText' }));
+    }
+
+    const deadline = Date.now() + 2500;
+    while (Date.now() < deadline) {
+      if (__fb.norm(box.innerText).includes(wanted)) {
+        return { ok: true, text: __fb.norm(box.innerText) };
+      }
+      await __fb.sleep(150);
+    }
+    return { ok: false, reason: 'texto não entrou na caixa', text: __fb.norm(box.innerText) };
+  `)
+}
+
+/** Confirma que o comentário saiu da caixa e apareceu no post. */
+export function commentVerifyScript(text: string): string {
+  return withHelpers(String.raw`
+    const wanted = ${JSON.stringify(text)};
+    const box = Array.from(
+      document.querySelectorAll('div[role="textbox"][contenteditable="true"]'),
+    ).find((el) => el.getBoundingClientRect().width > 40);
+    const boxText = box ? __fb.norm(box.innerText) : '';
+    const stillDraft = Boolean(wanted) && boxText.includes(wanted);
+
+    const labels = __fb.labeled().map((el) => __fb.label(el));
+    const recent = labels.some((l) =>
+      /h[aá] alguns segundos|just now|agora mesmo|coment[aá]rio de .+ h[aá] alguns/i.test(l),
+    );
+    const boxEmpty = !box || boxText.length === 0;
+
+    // O texto do post pode repetir a frase do comentário. O sinal confiável
+    // é o comentário recém-publicado, com a caixa já limpa.
+    return {
+      ok: !stillDraft && boxEmpty && recent,
+      stillDraft,
+      recent,
+      boxEmpty,
+      boxText,
+    };
+  `)
+}
+
+/**
+ * Estado da tela depois de comentar.
+ *
+ * Clicar em Comentar tira o perfil do feed (post ou foto). A ação precisa
+ * fechar essa visão antes da próxima interação.
+ */
+export const COMMENT_VIEW_SCRIPT = withHelpers(String.raw`
+  const path = (location.pathname || '/').replace(/\/+$/, '') || '/';
+  const home = path === '/' || path === '/home.php';
+  const dialogs = Array.from(document.querySelectorAll('[role="dialog"]')).filter((d) => {
+    const r = d.getBoundingClientRect();
+    return r.width > 180 && r.height > 180;
+  });
+  const onFeed = home && dialogs.length === 0;
+
+  const closes = __fb.labeled()
+    .filter((el) => /^(fechar|close)$/i.test(__fb.label(el)))
+    .map((el) => {
+      const r = el.getBoundingClientRect();
+      const inDialog = Boolean(el.closest('[role="dialog"]'));
+      return {
+        el,
+        inDialog,
+        x: Math.round(r.x + r.width / 2),
+        y: Math.round(r.y + r.height / 2),
+        w: r.width,
+        h: r.height,
+      };
+    })
+    .filter((c) => c.w > 0 && c.h > 0 && c.y >= 0 && c.y < window.innerHeight);
+
+  closes.sort((a, b) => Number(b.inDialog) - Number(a.inDialog) || b.x - a.x);
+  const close = closes[0] || null;
+
+  return {
+    onFeed,
+    url: location.href,
+    close: close ? { x: close.x, y: close.y, inDialog: close.inDialog } : null,
+  };
 `)
 
 /** Envia solicitações de amizade. */
