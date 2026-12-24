@@ -1,4 +1,5 @@
-import { Fragment, useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import { Pagination, type PageSize } from '../components/ui/Pagination'
 import { useApp } from '../context/AppContext'
 import { helm } from '../lib/helm'
 import { WEEKDAY_LABELS, WEEKDAY_ORDER, type WarmupCampaign, type WarmupResult } from '../lib/types'
@@ -46,6 +47,8 @@ export function SchedulesPage() {
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(false)
   const [expanded, setExpanded] = useState('')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState<PageSize>(10)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -92,6 +95,28 @@ export function SchedulesPage() {
 
   function resultsFor(campaignId: string) {
     return results.filter((r) => r.campaign_id === campaignId).slice(0, 50)
+  }
+
+  const totalPages = Math.max(1, Math.ceil(campaigns.length / pageSize) || 1)
+  const currentPage = Math.min(page, totalPages)
+  const pagedCampaigns = useMemo(() => {
+    const start = (currentPage - 1) * pageSize
+    return campaigns.slice(start, start + pageSize)
+  }, [campaigns, currentPage, pageSize])
+
+  useEffect(() => {
+    if (page !== currentPage) setPage(currentPage)
+  }, [page, currentPage])
+
+  function changePageSize(size: PageSize) {
+    setPageSize(size)
+    setPage(1)
+    setExpanded('')
+  }
+
+  function changePage(next: number) {
+    setPage(Math.min(Math.max(1, next), totalPages))
+    setExpanded('')
   }
 
   return (
@@ -141,7 +166,7 @@ export function SchedulesPage() {
                 </tr>
               </thead>
               <tbody>
-                {campaigns.map((c) => {
+                {pagedCampaigns.map((c) => {
                   const actions = normalizeActions(c.actions)
                   const progress =
                     c.progress_total > 0
@@ -281,6 +306,16 @@ export function SchedulesPage() {
             </table>
           )}
         </div>
+        {campaigns.length > 0 ? (
+          <Pagination
+            page={currentPage}
+            pageSize={pageSize}
+            totalItems={campaigns.length}
+            itemLabel="campanha(s)"
+            onPageChange={changePage}
+            onPageSizeChange={changePageSize}
+          />
+        ) : null}
       </section>
     </>
   )
