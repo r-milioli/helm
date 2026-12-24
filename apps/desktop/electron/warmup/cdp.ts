@@ -188,6 +188,40 @@ export class CdpSession {
     return this.eval<string>('location.href').catch(() => '')
   }
 
+  /**
+   * Move o mouse de verdade no navegador.
+   *
+   * O seletor de reações do Facebook só abre com eventos de ponteiro reais,
+   * então não basta disparar eventos sintéticos via JavaScript.
+   */
+  async moveMouse(x: number, y: number): Promise<void> {
+    await this.send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x: Math.round(x),
+      y: Math.round(y),
+      button: 'none',
+    })
+  }
+
+  /** Move o mouse com um pequeno trajeto, como um usuário faria. */
+  async hoverAt(x: number, y: number): Promise<void> {
+    const steps = 4
+    for (let i = 1; i <= steps; i += 1) {
+      const t = i / steps
+      await this.moveMouse(x - (1 - t) * 18, y - (1 - t) * 12)
+      await new Promise((r) => setTimeout(r, 60))
+    }
+    await this.moveMouse(x, y)
+  }
+
+  /** Clica com o mouse real na posição indicada. */
+  async clickAt(x: number, y: number): Promise<void> {
+    const base = { x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1 }
+    await this.send('Input.dispatchMouseEvent', { ...base, type: 'mousePressed' })
+    await new Promise((r) => setTimeout(r, 60))
+    await this.send('Input.dispatchMouseEvent', { ...base, type: 'mouseReleased' })
+  }
+
   close() {
     if (this.closed) return
     this.closed = true

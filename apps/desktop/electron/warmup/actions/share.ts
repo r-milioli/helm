@@ -5,7 +5,6 @@ import { ensureFacebook, humanPause, type WarmupActionRunner } from '../types'
 export const shareAction: WarmupActionRunner = async (ctx) => {
   await ensureFacebook(ctx.cdp)
   const target = Math.max(1, ctx.amount)
-  ctx.log(`Compartilhar até ${target} post(s)`)
 
   const done = await ctx.cdp
     .eval<number>(sharePostsScript(target), 120_000)

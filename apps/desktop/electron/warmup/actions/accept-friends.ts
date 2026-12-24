@@ -4,7 +4,6 @@ import { FB_BASE, humanPause, type WarmupActionRunner } from '../types'
 /** Abre as solicitações pendentes e aceita até N delas. */
 export const acceptFriendsAction: WarmupActionRunner = async (ctx) => {
   const target = Math.max(1, ctx.amount)
-  ctx.log(`Aceitar até ${target} solicitação(ões)`)
 
   await ctx.cdp.navigate(`${FB_BASE}/friends/requests`)
   await humanPause(2200, 3800)

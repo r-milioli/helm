@@ -31,9 +31,9 @@ import {
 } from '../db/index'
 import { ixClient } from '../ixbrowser/client'
 import { connectToProfileBrowser, type CdpSession } from './cdp'
-import { WARMUP_ACTION_RUNNERS } from './actions/index'
+import { runWarmupSession } from './session'
 import { listProfilesByTag, type IxProfileSummary } from './profiles'
-import { randInt, shuffle, sleep, type WarmupActionContext } from './types'
+import { sleep } from './types'
 
 interface RunControl {
   campaignId: string
@@ -94,12 +94,40 @@ async function openProfileBrowser(profileId: string): Promise<CdpSession> {
   return connectToProfileBrowser(String(address))
 }
 
-async function closeProfileBrowser(profileId: string) {
-  try {
-    await ixClient.closeProfile({ profile_id: Number(profileId) || profileId })
-  } catch {
-    /* o navegador pode já ter fechado */
+async function closeProfileBrowser(profileId: string): Promise<boolean> {
+  const numericId = Number(profileId) || profileId
+
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      const res = await ixClient.closeProfile({ profile_id: numericId })
+      if (!res.ok) {
+        // O ixBrowser às vezes responde "already closed"; segue para conferir.
+        console.warn(`closeProfile tentativa ${attempt}:`, res.error?.message)
+      }
+    } catch (err) {
+      console.warn(`closeProfile tentativa ${attempt} falhou:`, err)
+    }
+
+    // Confere de fato na lista de perfis abertos.
+    await sleep(1200)
+    const opened = await ixClient.getOpenedProfile({})
+    if (opened.ok) {
+      const list = Array.isArray(opened.data)
+        ? opened.data
+        : ((opened.data as any)?.data ?? [])
+      const stillOpen = Array.isArray(list)
+        ? list.some((row: any) => String(row?.profile_id ?? row?.id ?? '') === String(profileId))
+        : false
+      if (!stillOpen) return true
+    } else {
+      // Sem confirmação, considera fechado após a chamada aceita.
+      return true
+    }
+
+    await sleep(1500 * attempt)
   }
+
+  return false
 }
 
 async function runProfile(
@@ -133,55 +161,21 @@ async function runProfile(
       throw new Error('Nenhuma ação ligada nesta campanha')
     }
 
-    // Scroll abre a sessão quando está ligado; o resto entra em ordem sorteada.
-    const opener = selected.find((a) => a.key === 'scroll')
-    const rest = shuffle(selected.filter((a) => a.key !== 'scroll'))
-    const ordered = opener ? [opener, ...rest] : rest
+    // A sessão intercala scroll e interações, como uma leitura humana,
+    // em vez de executar cada ação como um bloco isolado.
+    const session = await runWarmupSession({
+      cdp,
+      actions: campaign.actions,
+      isAborted: () => control.paused || control.cancelled || control.deleted,
+      comments,
+      log: (message) => {
+        actionsDone.push(message)
+        notify()
+      },
+    })
 
-    for (const action of ordered) {
-      if (control.paused || control.cancelled || control.deleted) {
-        status = 'interrompido'
-        break
-      }
-
-      const runner = WARMUP_ACTION_RUNNERS[action.key]
-      if (!runner) {
-        failures.push(`Ação ${action.key} sem executor`)
-        continue
-      }
-
-      const def = WARMUP_ACTION_DEFS.find((d) => d.key === action.key)
-      const label = def?.label ?? action.key
-      const amount = randInt(action.config.min, action.config.max)
-      const ctx: WarmupActionContext = {
-        cdp,
-        amount,
-        isAborted: () => control.paused || control.cancelled || control.deleted,
-        log: (message) => {
-          actionsDone.push(message)
-          notify()
-        },
-        comments,
-      }
-
-      try {
-        const result = await runner(ctx)
-        const unit = def?.kind === 'duration' ? 's' : ''
-        if (result.done > 0) {
-          actionsDone.push(`${label}: ${result.done}${unit} concluído(s)`)
-        } else {
-          failures.push(`${label}: nada concluído`)
-        }
-        failures.push(...result.failures)
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err)
-        if (!control.paused && !control.cancelled && !control.deleted) {
-          failures.push(`${label}: ${message}`)
-        }
-      }
-
-      await sleep(randInt(800, 2200))
-    }
+    actionsDone.push(...session.actionsDone)
+    failures.push(...session.failures)
   } catch (err) {
     status = 'falha'
     failures.push(err instanceof Error ? err.message : String(err))
@@ -191,7 +185,13 @@ async function runProfile(
     } catch {
       /* ignora */
     }
-    await closeProfileBrowser(profile.profile_id)
+    // Desconecta o CDP antes de pedir o fechamento: o ixBrowser não encerra
+    // o navegador enquanto houver sessão de depuração ativa.
+    await sleep(600)
+    const closed = await closeProfileBrowser(profile.profile_id)
+    if (!closed) {
+      failures.push('Não foi possível fechar o navegador do perfil')
+    }
     control.cdp = null
     control.currentProfileId = ''
   }

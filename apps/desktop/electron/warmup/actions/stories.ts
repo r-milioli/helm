@@ -5,14 +5,16 @@ import { ensureFacebook, humanPause, randInt, type WarmupActionRunner } from '..
 export const storiesAction: WarmupActionRunner = async (ctx) => {
   await ensureFacebook(ctx.cdp)
   const target = Math.max(1, ctx.amount)
-  ctx.log(`Assistir até ${target} story(s)`)
 
   let done = 0
   const failures: string[] = []
 
   while (done < target && !ctx.isAborted()) {
     const opened = await ctx.cdp.eval<boolean>(OPEN_STORIES_SCRIPT).catch(() => false)
-    if (!opened) break
+    if (!opened) {
+      if (done === 0) failures.push('Nenhum story disponível')
+      break
+    }
 
     await humanPause(2500, 5000)
     done += 1

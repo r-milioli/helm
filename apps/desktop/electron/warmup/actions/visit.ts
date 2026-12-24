@@ -5,7 +5,6 @@ import { FB_BASE, ensureFacebook, humanPause, humanScroll, shuffle, type WarmupA
 export const visitAction: WarmupActionRunner = async (ctx) => {
   await ensureFacebook(ctx.cdp)
   const target = Math.max(1, ctx.amount)
-  ctx.log(`Visitar até ${target} perfil(is)`)
 
   const links = await ctx.cdp
     .eval<string[]>(COLLECT_PROFILE_LINKS_SCRIPT)

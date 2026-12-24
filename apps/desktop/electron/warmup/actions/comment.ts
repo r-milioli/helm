@@ -5,7 +5,6 @@ import { ensureFacebook, humanPause, pickOne, shuffle, type WarmupActionRunner }
 export const commentAction: WarmupActionRunner = async (ctx) => {
   await ensureFacebook(ctx.cdp)
   const target = Math.max(1, ctx.amount)
-  ctx.log(`Comentar em até ${target} post(s)`)
 
   const pool = shuffle(ctx.comments.filter(Boolean))
   if (pool.length === 0) {
@@ -15,13 +14,27 @@ export const commentAction: WarmupActionRunner = async (ctx) => {
   let done = 0
   const failures: string[] = []
   let index = 0
+  let attempts = 0
+  const maxAttempts = target * 3
 
-  while (done < target && !ctx.isAborted()) {
+  while (done < target && attempts < maxAttempts && !ctx.isAborted()) {
+    attempts += 1
     const text = pool[index % pool.length] ?? pickOne(pool)
     index += 1
 
-    const typed = await ctx.cdp.eval<boolean>(commentScript(text)).catch(() => false)
-    if (!typed) break
+    const typed = await ctx.cdp
+      .eval<{ ok: boolean; reason?: string }>(commentScript(text))
+      .catch(() => ({ ok: false, reason: 'erro ao digitar' }))
+
+    if (!typed?.ok) {
+      // Sem caixa aberta: rola e tenta o próximo post.
+      if (typed?.reason && !failures.includes(typed.reason)) failures.push(typed.reason)
+      await ctx.cdp
+        .eval('window.scrollBy({ top: 700 + Math.floor(Math.random() * 500), behavior: "smooth" }); true')
+        .catch(() => false)
+      await humanPause(1200, 2200)
+      continue
+    }
 
     await humanPause(1200, 2400)
     await ctx.cdp.eval(SUBMIT_COMMENT_SCRIPT).catch(() => false)

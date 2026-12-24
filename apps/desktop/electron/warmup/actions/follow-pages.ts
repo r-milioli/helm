@@ -4,7 +4,6 @@ import { FB_BASE, humanPause, type WarmupActionRunner } from '../types'
 /** Abre páginas sugeridas e segue até N delas. */
 export const followPagesAction: WarmupActionRunner = async (ctx) => {
   const target = Math.max(1, ctx.amount)
-  ctx.log(`Seguir até ${target} página(s)`)
 
   await ctx.cdp.navigate(`${FB_BASE}/pages/?category=`)
   await humanPause(2200, 3800)
